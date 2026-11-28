@@ -1,6 +1,6 @@
 [project]
 name = "frameforge"
-version = "2.0.0"
+version = "2.0.1"
 description = "Frame-accurate source vs encode comparison screenshots with VapourSynth"
 authors = [{ name = "jessielw" }]
 readme = "README.md"

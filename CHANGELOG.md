@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file starting wit
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.0.0] - 2026-11-28
+## [2.0.1] - 2026-11-28
 
 A rewrite as an installable package with a portable Windows build. Every 1.x flag still works, and the
 output layout and progress lines programs driving it read are unchanged. Three 1.x flags are removed (see Removed).

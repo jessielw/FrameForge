@@ -17,7 +17,9 @@ FILM = Fraction(24000, 1001)
     ("src", "src_fps", "enc", "enc_fps", "expected"),
     [
         (34431, FILM, 34431, FILM, (FieldFilter.NONE, Side.SOURCE)),
-        (34431, Fraction(24), 34431, FILM, (FieldFilter.ASSUME_FPS, Side.SOURCE)),
+        (34431, Fraction(25), 34431, FILM, (FieldFilter.ASSUME_FPS, Side.SOURCE)),  # PAL speedup
+        (34431, Fraction(24), 34431, FILM, (FieldFilter.NONE, Side.SOURCE)),
+        (2177, FILM, 2177, Fraction(500, 21), (FieldFilter.NONE, Side.SOURCE)),  # MKV ms timestamps
         (43039, NTSC, 34431, FILM, (FieldFilter.IVTC, Side.SOURCE)),  # Korra S02E01: 5 -> 4
         (86078, Fraction(60000, 1001), 43039, NTSC, (FieldFilter.SELECT_EVEN, Side.SOURCE)),
         (43039, NTSC, 86078, Fraction(60000, 1001), (FieldFilter.SELECT_EVEN, Side.ENCODE)),

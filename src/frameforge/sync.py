@@ -47,7 +47,9 @@ def classify(
         return FieldFilter.NONE, Side.SOURCE
     ratio = source_frames / encode_frames
     if abs(ratio - 1.0) <= 0.01:
-        if source_fps != encode_fps and source_fps and encode_fps:
+        # Rates within 1% are the same rate read from rounded timestamps (an MKV's millisecond ones make
+        # L-SMASH Works report 24000/1001 as 500/21); a real retime, such as PAL speedup, is ~4%.
+        if source_fps and encode_fps and abs(source_fps / encode_fps - 1) > Fraction(1, 100):
             return FieldFilter.ASSUME_FPS, Side.SOURCE
         return FieldFilter.NONE, Side.SOURCE
     if abs(ratio - 1.25) <= 0.02:

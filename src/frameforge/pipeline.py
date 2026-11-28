@@ -45,6 +45,21 @@ def _spread(items: list[int], count: int) -> list[int]:
     return [items[round(i * step)] for i in range(count)]
 
 
+def _verify_frames(picked: list[int], total: int, start_trim: int, end_trim: int) -> list[int]:
+    """Encode frames to check the sync on: the picked frames, topped up to VERIFY_SAMPLES.
+
+    A low --comparison-count leaves too few samples to tell (held frames in animation look the
+    same at every nearby offset), so evenly spaced frames from the trimmed range are added.
+    """
+    if len(picked) >= VERIFY_SAMPLES:
+        return _spread(picked, VERIFY_SAMPLES)
+    lo = total * start_trim // 100
+    hi = total - total * end_trim // 100
+    step = (hi - lo) / VERIFY_SAMPLES
+    extra = {lo + int((i + 0.5) * step) for i in range(VERIFY_SAMPLES)}
+    return sorted(set(picked) | {n for n in extra if lo <= n < hi})
+
+
 def _source_indexer(opts: CompareOptions, job: videoforge.VideoForgeJob | None, report: Reporter) -> Indexer:
     if opts.source_indexer is not None:
         return opts.source_indexer
@@ -153,7 +168,8 @@ def run(opts: CompareOptions, report: Reporter) -> Path:
         )
         if opts.verify_sync:
             report.step("verify", "\nVerifying sync", 40)
-            measured = sync.measure_offset(source, encode, _spread(picked, VERIFY_SAMPLES), offset)
+            samples = _verify_frames(picked, len(encode), opts.start_trim, opts.end_trim)
+            measured = sync.measure_offset(source, encode, samples, offset)
             if measured.offset is None:
                 report.warning(
                     f"Sync check inconclusive ({measured.confident} of {measured.samples} samples "

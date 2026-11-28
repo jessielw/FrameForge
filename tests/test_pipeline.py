@@ -86,3 +86,22 @@ def test_explicit_frames_skip_sync_images(tmp_path: Path) -> None:
     output, _ = _run(tmp_path, film, film, frames=(10, 10, 50, 51))
     assert _pairs(output / "img_comparison") == [(1, "a", 10), (1, "b", 10), (2, "a", 50), (2, "b", 51)]
     assert not (output / "img_sync").exists()
+
+
+def test_verify_frames_tops_up_a_low_comparison_count() -> None:
+    from frameforge.pipeline import VERIFY_SAMPLES, _verify_frames
+
+    frames = _verify_frames([500], total=1000, start_trim=10, end_trim=10)
+    assert 500 in frames
+    assert len(frames) >= VERIFY_SAMPLES
+    assert all(100 <= n < 900 for n in frames)
+    assert frames == sorted(set(frames))
+
+
+def test_verify_frames_spreads_enough_picks() -> None:
+    from frameforge.pipeline import VERIFY_SAMPLES, _verify_frames
+
+    picked = list(range(0, 1200, 100))
+    frames = _verify_frames(picked, total=1200, start_trim=0, end_trim=0)
+    assert len(frames) == VERIFY_SAMPLES
+    assert set(frames) <= set(picked)

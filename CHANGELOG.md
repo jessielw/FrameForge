@@ -20,7 +20,8 @@ output layout and progress lines NfoForge reads are unchanged.
 - **--field-filter** {auto, none, ivtc, select-even, assume-fps}: without a job record, auto infers the
   filter from the frame counts (5:4 IVTC, 2:1 half rate, 1:1 retime).
 - **Sync check.** Image similarity around sampled frames confirms the sync and corrects a constant offset
-  automatically (**--no-verify-sync** skips it). **--re-sync** still adds a manual offset.
+  automatically (**--no-verify-sync** skips it). It samples at least 8 frames, even with a low
+  **--comparison-count**. **--re-sync** still adds a manual offset.
 - **Index reuse.** Indexes from VideoForge's `*_tmp`, StaxRip's `*_temp` and 1.x are found automatically.
   They are copied into FrameForge's own cache (**--index-dir**, default the user cache folder) and never
   written to. FrameForge no longer writes indexes next to the media.

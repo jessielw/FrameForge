@@ -99,7 +99,7 @@ One JSON object per line on stdout, for example:
 
 ```json
 {"event": "step", "step": "index_source", "message": "Source index completed", "progress": 15}
-{"event": "sync", "message": "Sync verified (5 of 8 samples)", "offset": 0, "measured": 0}
+{"event": "sync", "message": "Sync verified (5 of 8 samples agree)", "offset": 0, "measured": 0}
 {"event": "image", "kind": "img_comparison", "path": "...", "frame": 5457, "progress": 52}
 {"event": "done", "output": "...", "progress": 100}
 ```

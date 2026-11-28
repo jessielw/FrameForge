@@ -159,6 +159,8 @@ class OffsetMeasurement:
     agreeing: int
     per_frame: tuple[tuple[int, int | None], ...]
     """(encode frame, best source offset or None when the scene is too static to tell)."""
+    narrowing: int = 0
+    """When no sample had a clear winner, the samples that ruled offsets out, together leaving `offset`."""
 
 
 def _small_luma(clip: vs.VideoNode, width: int = 640) -> vs.VideoNode:
@@ -193,6 +195,38 @@ def agree(per_frame: Sequence[int | None]) -> tuple[int | None, int, int]:
     return None, len(confident), count
 
 
+RULE_OUT_RATIO = 2.0
+"""An offset a sample rules out differs more than this many times as much as the sample's best..."""
+NOISE_FLOOR = 0.0005
+"""...and by more than this (PlaneStatsDiff of 0-1 luma): compression noise between held frames is ~0.001."""
+
+
+def ruled_out(diffs: Sequence[tuple[int, float]]) -> set[int]:
+    """The offsets a sample shows are wrong. A held or static frame rules out none; one next to a cut
+    rules out those on the cut's far side, even when it can't pick between those on the near side."""
+    if not diffs:
+        return set()
+    best = min(value for _, value in diffs)
+    return {d for d, value in diffs if value > best * RULE_OUT_RATIO and value - best > NOISE_FLOOR}
+
+
+def narrow(
+    windows: Sequence[Sequence[tuple[int, float]]], confident: Sequence[int | None], radius: int
+) -> tuple[int | None, int]:
+    """(offset, samples that ruled offsets out): the one offset no sample rules out, when samples
+    without a clear winner of their own still leave only one between them. Needs two samples that
+    rule something out, and no clear winner elsewhere that says otherwise."""
+    excluded = [ruled_out(diffs) for diffs in windows]
+    informative = sum(1 for e in excluded if e)
+    left = set(range(-radius, radius + 1)).difference(*excluded)
+    if informative < 2 or len(left) != 1:
+        return None, informative
+    (offset,) = left
+    if any(c is not None and c != offset for c in confident):
+        return None, informative
+    return offset, informative
+
+
 def measure_offset(
     source: vs.VideoNode,
     encode: vs.VideoNode,
@@ -208,6 +242,7 @@ def measure_offset(
         src_small = core.resize.Bilinear(src_small, enc_small.width, enc_small.height)
 
     per_frame: list[tuple[int, int | None]] = []
+    windows: list[list[tuple[int, float]]] = []
     for e in encode_frames:
         enc_one = enc_small[e]
         diffs: list[tuple[int, float]] = []
@@ -219,6 +254,13 @@ def measure_offset(
             value = stats.get_frame(0).props["PlaneStatsDiff"]
             diffs.append((d, float(value)))  # pyright: ignore[reportArgumentType]
         per_frame.append((e, best_offset(diffs)))
+        windows.append(diffs)
 
-    offset, confident, agreeing = agree([o for _, o in per_frame])
-    return OffsetMeasurement(offset, len(per_frame), confident, agreeing, tuple(per_frame))
+    bests = [o for _, o in per_frame]
+    offset, confident, agreeing = agree(bests)
+    narrowing = 0
+    if offset is None:
+        offset, narrowing = narrow(windows, bests, radius)
+        if offset is None:
+            narrowing = 0
+    return OffsetMeasurement(offset, len(per_frame), confident, agreeing, tuple(per_frame), narrowing)

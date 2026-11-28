@@ -175,6 +175,10 @@ def run(opts: CompareOptions, report: Reporter) -> Path:
             samples = _verify_frames(picked, len(encode), opts.start_trim, opts.end_trim)
             measured = sync.measure_offset(source, encode, samples, offset)
             sync_confirmed = measured.offset is not None
+            if measured.narrowing:
+                evidence = f"{measured.narrowing} of {measured.samples} samples rule out every other offset"
+            else:
+                evidence = f"{measured.agreeing} of {measured.samples} samples agree"
             if measured.offset is None:
                 report.warning(
                     f"Sync check inconclusive ({measured.confident} of {measured.samples} samples "
@@ -182,15 +186,14 @@ def run(opts: CompareOptions, report: Reporter) -> Path:
                 )
             elif measured.offset == 0:
                 report.sync(
-                    f"Sync verified ({measured.agreeing} of {measured.samples} samples)",
+                    f"Sync verified ({evidence})",
                     offset=offset,
                     measured=0,
                 )
             else:
                 offset += measured.offset
                 report.sync(
-                    f"Sync corrected by {measured.offset:+d} frame(s) ({measured.agreeing} of "
-                    f"{measured.samples} samples agree)",
+                    f"Sync corrected by {measured.offset:+d} frame(s) ({evidence})",
                     offset=offset,
                     measured=measured.offset,
                 )

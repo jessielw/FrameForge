@@ -112,6 +112,11 @@ Errors are `{"event": "error", "message": ...}`. Exit codes:
 | 1 | Failure |
 | 2 | Bad arguments |
 
+**Using the images without review** (NfoForge's auto-accept): pass `--smart-picks --sync-images auto`.
+With `auto`, the `img_sync` folder gets images only when the sync check can't confirm the sync, so an
+`img_sync` with no PNGs after a successful run means the sync was confirmed. Send anything else to a
+person.
+
 ### Python API
 
 ```python

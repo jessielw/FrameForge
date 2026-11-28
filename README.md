@@ -137,4 +137,4 @@ uv run python scripts/build_portable.py       # Windows: build/portable/FrameFor
 ```
 
 CI (GitHub Actions) runs the tests on Windows and Linux and builds the portable zip. Pushing a version tag
-(`2.0.0`) drafts a release with the zip, the wheel and the sdist.
+(`2.0.0`) adds the zip to the release for that tag (or drafts one), after checking that the wheel builds and installs.

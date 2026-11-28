@@ -25,6 +25,8 @@ output layout and progress lines NfoForge reads are unchanged.
 - **Index reuse.** Indexes from VideoForge's `*_tmp`, StaxRip's `*_temp` and 1.x are found automatically.
   They are copied into FrameForge's own cache (**--index-dir**, default the user cache folder) and never
   written to. FrameForge no longer writes indexes next to the media.
+- **Solid frames skipped.** A comparison pick that lands on a black (or single-colour) frame moves to the
+  nearest frame with content. Dark gradients and other low-detail frames are kept: they show banding.
 - **--source-indexer** to index the source differently from the encode.
 - **--progress json**: one JSON event per line, for programs driving FrameForge.
 - **--plugin-dir** / `FRAMEFORGE_PLUGIN_DIR`, **--seed**, and `frameforge doctor` (VapourSynth, plugins

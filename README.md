@@ -1,164 +1,128 @@
-# Image-Generator
+# FrameForge
 
-A CLI to generate comparison image sets utilizing the power of VapourSynth
+Frame-accurate source vs encode comparison screenshots, powered by VapourSynth.
+
+FrameForge picks comparison frames across an encode (preferring B frames), finds the matching source
+frames, and writes titled PNG pairs plus a set of sync-check images. It handles encodes that were
+**IVTC'd, deinterlaced or retimed**. It also reuses what [VideoForge](https://github.com/jessielw/VideoForge)
+left behind: the encode's exact field filter and the indexes it already built.
+
+## Install
+
+**Windows, portable:** download `FrameForge-<version>-windows-x64.zip` from the
+[releases](https://github.com/jessielw/FrameForge/releases), unzip it anywhere and run `FrameForge.exe`.
+It contains its own Python, VapourSynth R82 and all plugins.
+
+**pip / uv (Windows, Linux, macOS):**
+
+```
+uv tool install git+https://github.com/jessielw/FrameForge
+# or: pip install git+https://github.com/jessielw/FrameForge
+```
+
+VapourSynth and the L-SMASH-Works, VIVTC and SubText plugins install as wheels. FFMS2 is only needed for
+`--indexer ffms2` and for sources VideoForge indexed with FFMS2. On Windows, `python scripts/fetch_plugins.py`
+downloads it into `plugins/`. Elsewhere, use your package manager. Point FrameForge at a plugin folder
+with `--plugin-dir` or `FRAMEFORGE_PLUGIN_DIR`.
+
+Check the setup with:
+
+```
+frameforge doctor
+```
 
 ## Usage
 
 ```
-usage: FrameForge [-h] [-v] [--source SOURCE] [--encode ENCODE] [--fpng-compression {0,1,2}] [--frames FRAMES]
-                  [--image-dir IMAGE_DIR] [--indexer {lsmash,ffms2}] [--img-lib {imwri,fpng}]
-                  [--source-index-path SOURCE_INDEX_PATH] [--encode-index-path ENCODE_INDEX_PATH]
-                  [--left-crop LEFT_CROP] [--right-crop RIGHT_CROP] [--top-crop TOP_CROP] [--bottom-crop BOTTOM_CROP]
-                  [--adv-resize-left ADV_RESIZE_LEFT] [--adv-resize-right ADV_RESIZE_RIGHT]
-                  [--adv-resize-top ADV_RESIZE_TOP] [--adv-resize-bottom ADV_RESIZE_BOTTOM] [--tone-map]
-                  [--re-sync RE_SYNC] [--comparison-count COMPARISON_COUNT] [--start-trim START_TRIM]
-                  [--end-trim END_TRIM] [--sub-color SUB_COLOR] [--sub-secondary-color SUB_SECONDARY_COLOR]
-                  [--sub-outline-color SUB_OUTLINE_COLOR] [--sub-back-color SUB_BACK_COLOR] [--sub-size SUB_SIZE]
-                  [--sub-alignment {1,2,3,4,5,6,7,8,9}] [--sub-font-name SUB_FONT_NAME] [--sub-bold {0,1}]
-                  [--sub-italic {0,1}] [--sub-underline {0,1}] [--sub-strikeout {0,1}] [--sub-scale-x SUB_SCALE_X]
-                  [--sub-scale-y SUB_SCALE_Y] [--sub-spacing SUB_SPACING] [--sub-border-style {0,1,3}]
-                  [--sub-outline-width SUB_OUTLINE_WIDTH] [--sub-shadow-depth SUB_SHADOW_DEPTH]
-                  [--sub-left-margin SUB_LEFT_MARGIN] [--sub-right-margin SUB_RIGHT_MARGIN]
-                  [--sub-vertical-margin SUB_VERTICAL_MARGIN] [--source-sub-title SOURCE_SUB_TITLE]
-                  [--encode-sub-title ENCODE_SUB_TITLE]
-
-options:
-  -h, --help            show this help message and exit
-  -v, --version         show program's version number and exit
-  --source SOURCE       Path to source file
-  --encode ENCODE       Path to encode file
-  --fpng-compression {0,1,2}
-                        fpng compression level (0 - fast, 1 - slow [default], 2 - uncompressed)
-  --frames FRAMES       Only use this if you want to specify the frames to generate, this disables sync frames
-  --image-dir IMAGE_DIR
-                        Path to base image folder
-  --indexer {lsmash,ffms2}
-                        Indexer choice
-  --img-lib {imwri,fpng}
-                        Image library to use
-  --source-index-path SOURCE_INDEX_PATH
-                        Path to look/create indexes for source
-  --encode-index-path ENCODE_INDEX_PATH
-                        Path to look/create indexes for encode
-  --left-crop LEFT_CROP
-                        Left crop
-  --right-crop RIGHT_CROP
-                        Right crop
-  --top-crop TOP_CROP   Top crop
-  --bottom-crop BOTTOM_CROP
-                        crop
-  --adv-resize-left ADV_RESIZE_LEFT
-                        Advanced resize left
-  --adv-resize-right ADV_RESIZE_RIGHT
-                        Advanced resize right
-  --adv-resize-top ADV_RESIZE_TOP
-                        Advanced resize top
-  --adv-resize-bottom ADV_RESIZE_BOTTOM
-                        Advanced resize bottom
-  --tone-map            HDR tone-mapping
-  --re-sync RE_SYNC     Sync offset for image generation in frames (i.e. --re-sync=-3)
-  --comparison-count COMPARISON_COUNT
-                        Amount of comparisons to generate
-  --start-trim START_TRIM
-                        Percentage to trim from start of media [choices 0 - 100] (defaults to 12%)
-  --end-trim END_TRIM   Percentage to trim from end of media [choices 0 - 100] (defaults to 12%)
-  --sub-color SUB_COLOR
-                        Hex color code for subtitle color (i.e. --sub-color "#fff000")
-  --sub-secondary-color SUB_SECONDARY_COLOR
-                        Hex color code for subtitle secondary color (i.e. --sub-color "#fff000")
-  --sub-outline-color SUB_OUTLINE_COLOR
-                        Hex color code for subtitle outline color (i.e. --sub-color "#fff000")
-  --sub-back-color SUB_BACK_COLOR
-                        Hex color code for subtitle back color (i.e. --sub-color "#fff000")
-  --sub-size SUB_SIZE   Size of subtitles
-  --sub-alignment {1,2,3,4,5,6,7,8,9}
-                        Alignment of subtitles (Alignment values are based on the numeric keypad. 1 - bottom left, 2 -
-                        bottom center, 3 - bottom right, 4 - center left, 5 - center center, 6 - center right, 7 - top
-                        left, 8 - top center, 9 - top right. In addition to determining the position of the subtitle,
-                        this also determines the alignment of the text itself)
-  --sub-font-name SUB_FONT_NAME
-                        Font name for subtitles
-  --sub-bold {0,1}      Bold formatting for subtitles (0=off, 1=on)
-  --sub-italic {0,1}    Italic formatting for subtitles (0=off, 1=on)
-  --sub-underline {0,1}
-                        Underline formatting for subtitles (0=off, 1=on)
-  --sub-strikeout {0,1}
-                        Strikeout formatting for subtitles (0=off, 1=on)
-  --sub-scale-x SUB_SCALE_X
-                        Subtitle X scale [choices 1 - 100] (defaults to '100')
-  --sub-scale-y SUB_SCALE_Y
-                        Subtitle Y scale [choices 1 - 100] (defaults to '100')
-  --sub-spacing SUB_SPACING
-                        Subtitle spacing (defaults to '0')
-  --sub-border-style {0,1,3}
-                        Subtitle border style (0=off, 1=outline, 3=opaque box) [defaults to '0']
-  --sub-outline-width SUB_OUTLINE_WIDTH
-                        Subtitle outline width (defaults to '1')
-  --sub-shadow-depth SUB_SHADOW_DEPTH
-                        Subtitle shadow depth (defaults to '0')
-  --sub-left-margin SUB_LEFT_MARGIN
-                        Subtitle left margin (defaults to '10')
-  --sub-right-margin SUB_RIGHT_MARGIN
-                        Subtitle right margin (defaults to '10')
-  --sub-vertical-margin SUB_VERTICAL_MARGIN
-                        Subtitle vertical margin (defaults to '10')
-  --source-sub-title SOURCE_SUB_TITLE
-                        Source group subtitle name (this will show on the source images)
-  --encode-sub-title ENCODE_SUB_TITLE, --release-sub-title ENCODE_SUB_TITLE
-                        Release group subtitle name (this will show on the encode images)
+frameforge --source SOURCE.mkv --encode ENCODE.mkv [options]
 ```
 
-## Supports
-
-Windows 8 and up (x64).
-Technically could support Linux/MacOS but binaries will only be compiled for Windows for now.
-
-## Requirements
-
-You will need lsmash, ffms2, libfpng, libimwri, and SubText vapoursynth plugins. For windows
-I have compiled an executable with the needed runtime libraries.
-
-## Example Usage
+Images go to `<encode name>_images/` next to the encode (or `--image-dir`):
 
 ```
-FrameForge.exe --source "path/Ant-Man.2015.mkv" --encode "path/Ant-Man.2015.Encoded.mkv" --sub-size 12 --indexer lsmash --top-crop 22 --bottom-crop 22 --subtitle-color #00FF00
-
-Indexing source
-...
-Source index completed
-
-Indexing encode
-...
-Encode index completed
-
-Checking if encode has been de-interlaced
-No de-interlacing detected
-
-Generating 20 'B' frames for comparison images
-Finished generating 20 'B' frames
-
-Creating folders for images
-Folder creation completed
-
-Generating screenshots, please wait
-Writing file: 01a_source__%d.png, frame: 25270
-Writing file: 02a_source__%d.png, frame: 30590
-...
-
-Generating a few sync frames
-Writing file: 01b_encode__%d.png, frame: 35910
-Writing file: 02b_encode__%d.png, frame: 25270
-...
-
-Screen generation completed
-Output: path/Ant-Man.2015_images/
+img_comparison/  01a_source__5457.png  01b_encode__5457.png  02a_source__...   (pairs, sorted)
+img_selected/    (empty, for your picks)
+img_sync/        01b_encode__9818.png  02b_encode__18537.png                   (reference frames)
+img_sync/sync1/  01a_source__9813.png ... 11a_source__9823.png                  (source ±5 around ref 1)
+img_sync/sync2/  ...
 ```
 
-[![04a_source__41230.png](https://thumbs2.imgbox.com/8d/47/X3l54wjy_t.png)](https://imgbox.com/X3l54wjy)
-[![04b_encode__41230.png](https://thumbs2.imgbox.com/07/65/WvJ55AZp_t.png)](https://imgbox.com/WvJ55AZp)
+### Sync: how source frames are matched
 
-[![11a_source__41230.png](https://thumbs2.imgbox.com/59/bd/woQpbay2_t.png)](https://imgbox.com/woQpbay2)
-[![11b_encode__41230.png](https://thumbs2.imgbox.com/96/24/WzCtO3dY_t.png)](https://imgbox.com/WzCtO3dY)
+1. **VideoForge job record.** FrameForge looks in `<source file name>_tmp/` for the job that produced the
+   encode. It matches the encode by file name, or by size if it was renamed. If found, it replays the
+   job's field filter (e.g. `VFM` + `VDecimate`) on the source with the same indexer, and uses the job's
+   crop.
+2. **Otherwise, inferred from frame counts:**
+   - 5:4 → IVTC (VFM + VDecimate, field order from the source)
+   - 2:1 → half rate
+   - 1:1 with different rates → AssumeFPS
+3. **Sync check.** Sampled frames are compared with source frames ±3 around them. A consistent offset is
+   corrected automatically and reported. The `img_sync` images are still there for a manual look.
 
-[![16a_source__41230.png](https://thumbs2.imgbox.com/a8/5b/GftN1tCw_t.png)](https://imgbox.com/GftN1tCw)
-[![16b_encode__41230.png](https://thumbs2.imgbox.com/c2/94/tFhRztHT_t.png)](https://imgbox.com/tFhRztHT)
+Override with `--field-filter {auto,none,ivtc,select-even,assume-fps}`, `--no-videoforge`,
+`--no-verify-sync` and `--re-sync=-N`.
+
+### Indexes
+
+- **Reuse:** existing indexes are found next to the media, in this order:
+  1. VideoForge's `*_tmp`
+  2. StaxRip's `*_temp`
+  3. FrameForge 1.x's
+- **Read-only:** found indexes are copied into FrameForge's cache (`--index-dir`, default
+  `%LOCALAPPDATA%\frameforge\indexes` or `~/.cache/frameforge/indexes`) and never modified in place.
+- **Explicit paths:** `--source-index-path` / `--encode-index-path` are used and written as given. A
+  0-byte file there means "build it here".
+
+### Options
+
+Run `frameforge --help` for the full list. The main groups:
+
+| Group | Options |
+| --- | --- |
+| Frames | `--comparison-count` (20), `--start-trim`/`--end-trim` (12%), `--frames s1:e1:s2:e2`, `--seed` |
+| Image | `--left/right/top/bottom-crop`, `--adv-resize-*`, `--tone-map`, `--png-compression {0,1,2}` |
+| Titles | `--source-sub-title`, `--encode-sub-title`, `--sub-*` (font, size, colors, alignment, margins...) |
+| Indexing | `--indexer {lsmash,ffms2}`, `--source-indexer`, `--index-dir`, `--plugin-dir` |
+| Output | `--image-dir`, `--progress {text,json}` |
+
+### For programs: `--progress json`
+
+One JSON object per line on stdout, for example:
+
+```json
+{"event": "step", "step": "index_source", "message": "Source index completed", "progress": 15}
+{"event": "sync", "message": "Sync verified (5 of 8 samples)", "offset": 0, "measured": 0}
+{"event": "image", "kind": "img_comparison", "path": "...", "frame": 5457, "progress": 52}
+{"event": "done", "output": "...", "progress": 100}
+```
+
+Errors are `{"event": "error", "message": ...}`. Exit codes:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Failure |
+| 2 | Bad arguments |
+
+### Python API
+
+```python
+from pathlib import Path
+from frameforge import CompareOptions, compare
+
+output = compare(CompareOptions(source=Path("source.mkv"), encode=Path("encode.mkv"), comparison_count=12))
+```
+
+## Development
+
+```
+uv sync
+uv run python scripts/fetch_plugins.py        # Windows: FFMS2 into plugins/
+uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run basedpyright
+uv run python scripts/build_portable.py       # Windows: build/portable/FrameForge-<version>-windows-x64.zip
+```
+
+CI (GitHub Actions) runs the tests on Windows and Linux and builds the portable zip. Pushing a version tag
+(`2.0.0`) drafts a release with the zip, the wheel and the sdist.

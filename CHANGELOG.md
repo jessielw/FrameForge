@@ -5,6 +5,48 @@ All notable changes to this project will be documented in this file starting wit
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-11-28
+
+A rewrite as an installable package with a portable Windows build. Every 1.x flag still works, and the
+output layout and progress lines NfoForge reads are unchanged.
+
+### Added
+
+- **IVTC-aware sync.** Telecined sources (e.g. 1080i29.97 Blu-rays) against field-matched/decimated
+  encodes (23.976) now line up frame for frame. 1.x only knew 2:1 deinterlacing and drifted on 5:4.
+- **VideoForge integration.** The encode's VideoForge job record (`<source>_tmp/*/*.videoforge.json`) is
+  read to replay its exact field filter (e.g. VFM + VDecimate), indexer and crop on the source. The record
+  is matched to the encode by name, or by size when the encode was renamed. **--no-videoforge** turns it off.
+- **--field-filter** {auto, none, ivtc, select-even, assume-fps}: without a job record, auto infers the
+  filter from the frame counts (5:4 IVTC, 2:1 half rate, 1:1 retime).
+- **Sync check.** Image similarity around sampled frames confirms the sync and corrects a constant offset
+  automatically (**--no-verify-sync** skips it). **--re-sync** still adds a manual offset.
+- **Index reuse.** Indexes from VideoForge's `*_tmp`, StaxRip's `*_temp` and 1.x are found automatically.
+  They are copied into FrameForge's own cache (**--index-dir**, default the user cache folder) and never
+  written to. FrameForge no longer writes indexes next to the media.
+- **--source-indexer** to index the source differently from the encode.
+- **--progress json**: one JSON event per line, for programs driving FrameForge.
+- **--plugin-dir** / `FRAMEFORGE_PLUGIN_DIR`, **--seed**, and `frameforge doctor` (VapourSynth, plugins
+  and paths).
+- `pip install` / `uv tool install`: VapourSynth R82 and the L-SMASH-Works, VIVTC and SubText plugins come
+  as wheels. FFMS2 is optional.
+- Portable Windows build (uv's standalone Python + VapourSynth + plugins, `FrameForge.exe` launcher) and
+  GitHub Actions CI/release workflows.
+
+### Changed
+
+- The repository moved to GitHub.
+- PNGs are written with Pillow (no fpng/imwri plugins). `--img-lib` is accepted and ignored.
+  `--fpng-compression` (alias `--png-compression`) keeps its 0/1/2 meaning.
+- The source is resized to the encode when either dimension differs (1.x needed both to differ).
+- Sync images are numbered in order (`01a_source__N`, `02a_source__N+1`, ...).
+
+### Fixed
+
+- Comparison frames were picked using the source's length, so a shorter encode could overrun.
+- Frames without a nearby B frame were dropped. They are now kept, so the requested count is generated.
+- Resolving paths on mapped network drives could stall for minutes.
+
 ## [1.4.0] - 2025-4-01
 
 ### Added

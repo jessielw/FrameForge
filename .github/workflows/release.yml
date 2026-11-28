@@ -1,0 +1,126 @@
+name: Release
+
+# A version tag (2.0.0, as in pyproject.toml; no "v") builds the portable zip, the wheel and the sdist and
+# opens a draft release with the version's CHANGELOG.md section. Publishing the draft is done by hand.
+on:
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to draft the release for (e.g. 2.0.0); empty builds artifacts only"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  portable:
+    name: Portable (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+
+      - name: Tag matches the version
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          tag=$GITHUB_REF_NAME
+          tag=${tag/-alpha./a}; tag=${tag/-beta./b}; tag=${tag/-rc./rc}
+          if [[ "$tag" != "$version" && "$tag" != "$version"-* ]]; then
+            echo "::error::tag $GITHUB_REF_NAME isn't pyproject.toml's version $version (or $version-<suffix>)"
+            exit 1
+          fi
+
+      - name: Build and smoke test
+        run: python scripts/build_portable.py
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portable-windows-x64
+          path: build/portable/FrameForge-*-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  python-package:
+    name: Wheel and sdist
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+
+      - name: Build
+        run: uv build
+
+      - name: Smoke test the wheel
+        run: |
+          uv venv /tmp/ff --python 3.12
+          uv pip install --python /tmp/ff/bin/python dist/*.whl
+          /tmp/ff/bin/python scripts/smoke.py /tmp/ff/bin/frameforge
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-package
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Draft release
+    needs: [portable, python-package]
+    if: github.event_name == 'push' || inputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Release notes from CHANGELOG.md
+        shell: bash
+        run: |
+          # The "## [<tag>]" section up to the next "## [" heading; a suffixed tag falls back to its version's.
+          section() {
+            awk -v tag="$1" '
+              /^## \[/ { keep = index($0, "## [" tag "]") == 1; next }
+              keep && !/^\[[^]]+\]: / { print }
+            ' CHANGELOG.md
+          }
+          section "$TAG" > notes.md
+          [[ -s notes.md ]] || section "${TAG%%-*}" > notes.md
+          [[ -s notes.md ]] || echo "See CHANGELOG.md." > notes.md
+
+      - name: Download artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" artifacts/* --draft --title "$TAG" --notes-file notes.md --verify-tag

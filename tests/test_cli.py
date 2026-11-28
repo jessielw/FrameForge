@@ -4,23 +4,25 @@ import io
 import json
 from pathlib import Path
 
+import pytest
+
 from frameforge.cli import build_parser, main, options_from_args
 from frameforge.options import FieldFilter, Indexer, SubtitleStyle, ToneMap, hex_to_ass
 from frameforge.progress import ProgressFormat, Reporter
 
-# The exact arguments NfoForge (backend/images.py) sends.
-NFOFORGE_ARGS = [
+# The arguments a calling program (a GUI driving FrameForge as a subprocess) sends.
+CALLER_ARGS = [
     "--source", "src.mkv", "--encode", "enc.mkv",
     "--sub-color", "#fff000", "--sub-outline-color", "#000000", "--sub-size", "20", "--sub-alignment", "7",
-    "--indexer", "lsmash", "--img-lib", "fpng", "--encode-index-path", "cache/enc-abc.lwi",
+    "--indexer", "lsmash", "--encode-index-path", "cache/enc-abc.lwi",
     "--image-dir", "out", "--left-crop", "0", "--right-crop", "0", "--top-crop", "140", "--bottom-crop", "140",
     "--adv-resize-left", "0.5", "--tone-map", "--comparison-count", "12", "--re-sync=-3",
     "--source-sub-title", "Source", "--encode-sub-title", "Group",
 ]  # fmt: skip
 
 
-def test_nfoforge_arguments_still_parse() -> None:
-    opts = options_from_args(build_parser().parse_args(NFOFORGE_ARGS))
+def test_caller_arguments_still_parse() -> None:
+    opts = options_from_args(build_parser().parse_args(CALLER_ARGS))
     assert opts.indexer is Indexer.LSMASH
     assert opts.encode_index == Path("cache/enc-abc.lwi")
     assert opts.crop.top == 140 and opts.crop.bottom == 140
@@ -43,9 +45,11 @@ def test_tone_map_defaults_to_auto_with_an_opt_out() -> None:
     assert mode("--no-tone-map") is ToneMap.OFF
 
 
-def test_release_sub_title_alias() -> None:
-    args = build_parser().parse_args(["--source", "a", "--encode", "b", "--release-sub-title", "X"])
-    assert options_from_args(args).encode_title == "X"
+def test_removed_1x_flags_are_rejected(capsys) -> None:
+    for flag in ("--img-lib", "--release-sub-title", "--fpng-compression"):
+        with pytest.raises(SystemExit):
+            build_parser().parse_args(["--source", "a", "--encode", "b", flag, "X"])
+        assert "unrecognized arguments" in capsys.readouterr().err
 
 
 def test_mismatched_index_suffix_is_rejected(capsys) -> None:

@@ -3,7 +3,8 @@
     frameforge --source SRC --encode ENC [options]     generate a comparison set
     frameforge doctor                                  show VapourSynth, plugins and paths
 
-Every flag of FrameForge 1.x is still accepted with the same meaning.
+FrameForge 1.x's flags keep their meaning, except the three removed in 2.0: --img-lib, --release-sub-title and --fpng-compression
+(now --png-compression).
 """
 
 from __future__ import annotations
@@ -164,25 +165,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="same as --tone-map off",
     )
     img.add_argument(
-        "--fpng-compression",
         "--png-compression",
-        dest="png_compression",
         type=int,
         choices=(0, 1, 2),
         default=1,
         help="PNG compression: 0 fast, 1 slow (default), 2 none",
     )
-    img.add_argument("--img-lib", choices=["fpng", "imwri"], help=argparse.SUPPRESS)  # 1.x; PNGs use Pillow now
 
     sub = p.add_argument_group("titles")
     sub.add_argument("--source-sub-title", default="Source", help="title on the source images")
-    sub.add_argument(
-        "--encode-sub-title",
-        "--release-sub-title",
-        dest="encode_sub_title",
-        default="Encode",
-        help="title on the encode images",
-    )
+    sub.add_argument("--encode-sub-title", default="Encode", help="title on the encode images")
     sub.add_argument("--sub-color", type=_color, help='text color, e.g. "#fff000"')
     sub.add_argument("--sub-secondary-color", type=_color, help="secondary color")
     sub.add_argument("--sub-outline-color", type=_color, help="outline color")
@@ -292,8 +284,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.source is None or args.encode is None:
         report.error("Both --source and --encode are needed (see --help)")
         return 2
-    if "--release-sub-title" in argv:
-        report.warning("'--release-sub-title' is deprecated; use '--encode-sub-title'")
     checks = (
         ("encode", args.encode_index_path, Indexer(args.indexer)),
         ("source", args.source_index_path, Indexer(args.source_indexer or args.indexer)),

@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.0.0] - 2026-11-28
 
 A rewrite as an installable package with a portable Windows build. Every 1.x flag still works, and the
-output layout and progress lines NfoForge reads are unchanged.
+output layout and progress lines programs driving it read are unchanged. Three 1.x flags are removed (see Removed).
 
 ### Added
 
@@ -54,10 +54,17 @@ output layout and progress lines NfoForge reads are unchanged.
 ### Changed
 
 - The repository moved to GitHub.
-- PNGs are written with Pillow (no fpng/imwri plugins). `--img-lib` is accepted and ignored.
-  `--fpng-compression` (alias `--png-compression`) keeps its 0/1/2 meaning.
+- PNGs are written with Pillow (no fpng/imwri plugins). **--png-compression** keeps the old
+  **--fpng-compression** 0/1/2 meaning.
 - The source is resized to the encode when either dimension differs (1.x needed both to differ).
 - Sync images are numbered in order (`01a_source__N`, `02a_source__N+1`, ...).
+
+### Removed
+
+- **--img-lib** (PNGs always use Pillow now). Callers that still pass it get an "unrecognized arguments"
+  error: drop the flag.
+- **--release-sub-title**, deprecated since 1.3.x. Use **--encode-sub-title**.
+- **--fpng-compression**, renamed **--png-compression** (same 0/1/2 levels).
 
 ### Fixed
 

@@ -1,6 +1,6 @@
 """Progress output.
 
-Text mode keeps the exact lines NfoForge (and other callers) have always matched on, such as
+Text mode keeps the exact lines callers have always matched on, such as
 "Source index completed", "Encode index completed", "No de-interlacing detected",
 "Finished generating N 'B' frames", "Folder creation completed", "Generating a few sync frames"
 and "Output: <path>". Change them only together with those callers.

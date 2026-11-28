@@ -123,7 +123,7 @@ def open_clip(
     open_fn = _opener(indexer)
 
     if explicit_index is not None:
-        # A 0-byte file is a placeholder meaning "build the index here" (NfoForge creates one).
+        # A 0-byte file is a placeholder meaning "build the index here" (a calling program can create one).
         if explicit_index.is_file() and explicit_index.stat().st_size == 0:
             explicit_index.unlink()
         explicit_index.parent.mkdir(parents=True, exist_ok=True)

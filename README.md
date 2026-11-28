@@ -73,6 +73,9 @@ Override with `--field-filter {auto,none,ivtc,select-even,assume-fps}`, `--no-vi
   `%LOCALAPPDATA%\frameforge\indexes` or `~/.cache/frameforge/indexes`) and never modified in place.
 - **Explicit paths:** `--source-index-path` / `--encode-index-path` are used and written as given. A
   0-byte file there means "build it here".
+- **Cross-platform FFMS2 indexes:** an FFMS2 index only opens with the exact FFMS2 and FFmpeg
+  versions that wrote it. Indexes from VideoForge's Linux build (FFMS2 5.1.x) are rebuilt by the
+  Windows FFMS2 5.0 the first time, then cached.
 
 ### Options
 

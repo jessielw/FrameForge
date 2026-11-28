@@ -9,8 +9,11 @@ Layout (kept from FrameForge 1.x, callers rely on it):
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -35,16 +38,23 @@ PNG_LEVELS = {0: 1, 1: 6, 2: 0}
 ImageCallback = Callable[[Path, int], None]
 
 
-def to_rgb24(clip: vs.VideoNode) -> vs.VideoNode:
-    """RGB24 for writing, honoring the clip's matrix (or HD/SD's usual one when it's unset)."""
+def clip_matrix(clip: vs.VideoNode) -> int:
+    """The YUV matrix to convert with: the clip's own, or HD/SD's usual one when it's unset."""
+    matrix = clip.get_frame(0).props.get("_Matrix", 2)
+    if matrix in (None, 2, 3) or not isinstance(matrix, int):
+        matrix = 1 if clip.width > 1024 or clip.height > 576 else 6
+    return matrix
+
+
+def to_rgb24(clip: vs.VideoNode, matrix: int | None = None) -> vs.VideoNode:
+    """RGB24 for writing. `matrix` saves reading it from frame 0 when the caller already knows it."""
     core = vs_core()
     if clip.format.color_family == vs.RGB:
         if clip.format.id == vs.RGB24:
             return clip
         return core.resize.Point(clip, format=vs.RGB24, dither_type="error_diffusion")
-    matrix = clip.get_frame(0).props.get("_Matrix", 2)
-    if matrix in (None, 2, 3) or not isinstance(matrix, int):
-        matrix = 1 if clip.width > 1024 or clip.height > 576 else 6
+    if matrix is None:
+        matrix = clip_matrix(clip)
     return core.resize.Spline36(clip, format=vs.RGB24, matrix_in=matrix, dither_type="error_diffusion")
 
 
@@ -53,31 +63,76 @@ def frame_to_image(frame: vs.VideoFrame) -> Image.Image:
     return Image.fromarray(np.ascontiguousarray(np.dstack(planes)), "RGB")
 
 
+def default_workers() -> int:
+    return max(1, min(8, os.cpu_count() or 1))
+
+
+class PngWriter:
+    """Writes queued frames as PNGs: VapourSynth decodes a few ahead while a thread pool compresses.
+
+    Pillow releases the GIL while compressing, so the threads run in parallel. Images are reported
+    to `on_image` in the order they were queued.
+    """
+
+    def __init__(
+        self,
+        compression: int,
+        on_image: ImageCallback | None = None,
+        workers: int | None = None,
+        prefetch: int | None = None,
+    ) -> None:
+        self.level = PNG_LEVELS.get(compression, 6)
+        self.on_image = on_image
+        self.workers = workers or default_workers()
+        self.prefetch = prefetch or self.workers + 2
+        self._jobs: list[tuple[vs.VideoNode, int, Path]] = []
+
+    def add(self, clip: vs.VideoNode, jobs: Sequence[tuple[int, Path]], matrix: int | None = None) -> None:
+        """Queue `clip`'s frame n for each (n, path)."""
+        if not jobs:
+            return
+        rgb = to_rgb24(clip, matrix)
+        self._jobs += [(rgb, n, path) for n, path in jobs]
+
+    def __len__(self) -> int:
+        return len(self._jobs)
+
+    def _save(self, frame: vs.VideoFrame, path: Path) -> None:
+        frame_to_image(frame).save(path, format="PNG", compress_level=self.level)
+
+    def run(self) -> None:
+        jobs, self._jobs = deque(self._jobs), []
+        decoding: deque[tuple[int, Path, Any]] = deque()
+        saving: deque[tuple[int, Path, Future[None]]] = deque()
+
+        def report_done(limit: int) -> None:
+            while len(saving) > limit:
+                n, path, future = saving.popleft()
+                future.result()
+                if self.on_image:
+                    self.on_image(path, n)
+
+        with ThreadPoolExecutor(self.workers, thread_name_prefix="png") as pool:
+            while jobs or decoding:
+                while jobs and len(decoding) < self.prefetch:
+                    clip, n, path = jobs.popleft()
+                    decoding.append((n, path, clip.get_frame_async(n)))
+                n, path, frame_future = decoding.popleft()
+                saving.append((n, path, pool.submit(self._save, frame_future.result(), path)))
+                report_done(2 * self.workers)  # bounds the frames held in memory
+            report_done(0)
+
+
 def write_pngs(
     clip: vs.VideoNode,
     jobs: Sequence[tuple[int, Path]],
     compression: int,
     on_image: ImageCallback | None = None,
-    prefetch: int = 4,
 ) -> None:
-    """Write `clip`'s frame n to path for each (n, path), decoding a few frames ahead."""
-    rgb = to_rgb24(clip)
-    level = PNG_LEVELS.get(compression, 6)
-    pending: list[tuple[int, Path, Any]] = []
-    queue = list(jobs)
-
-    def fill() -> None:
-        while queue and len(pending) < prefetch:
-            n, path = queue.pop(0)
-            pending.append((n, path, rgb.get_frame_async(n)))
-
-    fill()
-    while pending:
-        n, path, future = pending.pop(0)
-        fill()
-        frame_to_image(future.result()).save(path, format="PNG", compress_level=level)
-        if on_image:
-            on_image(path, n)
+    """Write `clip`'s frame n to path for each (n, path)."""
+    writer = PngWriter(compression, on_image)
+    writer.add(clip, jobs)
+    writer.run()
 
 
 @dataclass(frozen=True, slots=True)

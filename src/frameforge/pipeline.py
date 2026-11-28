@@ -225,23 +225,25 @@ def run(opts: CompareOptions, report: Reporter) -> Path:
             report.image(path.parent.name, str(path), frame, 50 + (45 * written) // max(1, total))
 
         report.step("render", "\nGenerating screenshots, please wait", 50)
+        writer = render.PngWriter(opts.png_compression, on_image)
+        src_matrix, enc_matrix = render.clip_matrix(source), render.clip_matrix(encode)
         src_jobs, enc_jobs = render.comparison_jobs(staged, pairs)
-        render.write_pngs(source_info, src_jobs, opts.png_compression, on_image)
-        render.write_pngs(encode_info, enc_jobs, opts.png_compression, on_image)
+        writer.add(source_info, src_jobs, src_matrix)
+        writer.add(encode_info, enc_jobs, enc_matrix)
 
         if with_sync and refs:
-            report.step("sync_frames", "\nGenerating a few sync frames")
             ref_style = opts.style.sync_ass(7)
             sync_style = opts.style.sync_ass(9)
             for i, e in enumerate(refs, 1):
                 clip = render.label(encode, f"Reference\nFrame: {e}", ref_style)
-                path = staged.sync / f"{i:02d}b_encode__{e}.png"
-                render.write_pngs(clip, [(e, path)], opts.png_compression, on_image)
+                writer.add(clip, [(e, staged.sync / f"{i:02d}b_encode__{e}.png")], enc_matrix)
             for sub, candidates in zip(render.SYNC_SUBDIRS, sync_sets, strict=False):
                 for j, s in enumerate(candidates, 1):
                     clip = render.label(source, f"Sync\nFrame: {s}", sync_style)
-                    path = staged.sync / sub / f"{j:02d}a_source__{s}.png"
-                    render.write_pngs(clip, [(s, path)], opts.png_compression, on_image)
+                    writer.add(clip, [(s, staged.sync / sub / f"{j:02d}a_source__{s}.png")], src_matrix)
+            # Text callers count this line as a milestone; the images are written below, together.
+            report.step("sync_frames", "\nGenerating a few sync frames")
+        writer.run()
         report.step("render", "Screen generation completed", 95)
 
         report.step("output", "\nCreating final output folder", 95)

@@ -1,0 +1,14 @@
+# VapourSynth plugins FrameForge needs that pip can't install.
+#
+# L-SMASH-Works (lsmas), VIVTC and SubText come from PyPI wheels (see pyproject.toml) and VapourSynth
+# autoloads them. FFMS2 has no wheel, so the portable build (and a dev checkout) downloads it here.
+# Entries match VideoForge's vsplugins/manifest.toml so both tools index the same way.
+#
+# [[plugin]]  name, namespace, license, win64 = {url, sha256, files = {dest = member in archive}}
+
+[[plugin]]
+name = "FFMS2"
+namespace = "ffms2"
+license = "MIT"
+# 5.0: the last FFMS2 release with a Windows build
+win64 = { url = "https://github.com/FFMS/ffms2/releases/download/5.0/ffms2-5.0-msvc.7z", sha256 = "e867a3df7262865107df40f230f5b8e1455905eba9b8852e6f35b1227537caeb", files = { "ffms2.dll" = "ffms2-5.0-msvc/x64/ffms2.dll" } }

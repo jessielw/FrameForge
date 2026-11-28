@@ -73,8 +73,8 @@ Override with `--field-filter {auto,none,ivtc,select-even,assume-fps}`, `--no-vi
   `%LOCALAPPDATA%\frameforge\indexes` or `~/.cache/frameforge/indexes`) and never modified in place.
 - **Explicit paths:** `--source-index-path` / `--encode-index-path` are used and written as given. A
   0-byte file there means "build it here".
-- **Indexes from VideoForge:** VideoForge's built-in `frameforge` plugin (`[plugins.frameforge] index =
-  "first"` in videoforge.toml) writes L-SMASH Works indexes for the first episode of each season when a job
+- **Indexes from VideoForge:** VideoForge's built-in `frameforge` plugin (Settings → Plugins → Configure
+  FrameForge indexes, or `[plugins.frameforge] index = "first"` in videoforge.toml) writes L-SMASH Works indexes for the first episode of each season when a job
   is done. L-SMASH Works only checks an index's file size and format version, so those load on Windows
   as they are and FrameForge skips indexing (about 7 s instead of about 90 s per comparison over a share).
 - **Cross-platform FFMS2 indexes:** an FFMS2 index only opens with the exact FFMS2 and FFmpeg

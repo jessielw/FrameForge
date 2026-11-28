@@ -1,23 +1,64 @@
 [project]
-name = "frame-forge"
-version = "1.4.0"
-description = "CLI to offload image generation to"
-license = "MIT"
+name = "frameforge"
+version = "2.0.0"
+description = "Frame-accurate source vs encode comparison screenshots with VapourSynth"
+authors = [{ name = "jessielw" }]
 readme = "README.md"
-requires-python = ">=3.10,<3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
 dependencies = [
-    "awsmfunc@git+https://github.com/OpusGang/awsmfunc.git",
-    "numpy>=1.26.2",
-    "vapoursynth-portable==65",
+    "awsmfunc>=1.3.5",
+    "numpy>=2.0.0",
+    "pillow>=11.0.0",
+    "vapoursynth>=82",
+    "vapoursynth-lsmas>=1310.0.0.0",
+    "vapoursynth-subtext>=7.0",
+    "vapoursynth-vivtc>=2.0",
 ]
 
-[project.optional-dependencies]
-build = ["pyinstaller-hooks-contrib>=2025.1", "pyinstaller>=6.9.0"]
+[project.scripts]
+frameforge = "frameforge.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/jessielw/FrameForge"
+Source = "https://github.com/jessielw/FrameForge"
+Issues = "https://github.com/jessielw/FrameForge/issues"
+
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.31.0",
+    "pytest>=8.4.0",
+    "ruff>=0.12.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
 
 [tool.ruff]
-line-length = 88
+line-length = 120
+extend-exclude = ["build"]
+
+[tool.ruff.lint]
+select = ["F", "I", "UP", "B", "S", "RUF100"]
+# Running external tools from argv lists is expected in the build scripts.
+ignore = ["S603", "S607", "S311"]
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
+force-sort-within-sections = true
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+# The field filter of a VideoForge job is VapourSynth script text that is meant to be run.
+"src/frameforge/sync.py" = ["S102"]
 
 [tool.basedpyright]
-include = ["frame_forge.py", "frame_forge"]
-# ignore = [""]
-typeCheckingMode = "standard" # "off", "basic", "standard", "strict", "recommended" or "all"
+include = ["src", "tests", "scripts"]
+typeCheckingMode = "standard"
+pythonVersion = "3.12"

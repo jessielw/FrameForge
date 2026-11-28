@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+
+from frameforge.cli import build_parser, main, options_from_args
+from frameforge.options import FieldFilter, Indexer, SubtitleStyle, hex_to_ass
+from frameforge.progress import ProgressFormat, Reporter
+
+# The exact arguments NfoForge (backend/images.py) sends.
+NFOFORGE_ARGS = [
+    "--source", "src.mkv", "--encode", "enc.mkv",
+    "--sub-color", "#fff000", "--sub-outline-color", "#000000", "--sub-size", "20", "--sub-alignment", "7",
+    "--indexer", "lsmash", "--img-lib", "fpng", "--encode-index-path", "cache/enc-abc.lwi",
+    "--image-dir", "out", "--left-crop", "0", "--right-crop", "0", "--top-crop", "140", "--bottom-crop", "140",
+    "--adv-resize-left", "0.5", "--tone-map", "--comparison-count", "12", "--re-sync=-3",
+    "--source-sub-title", "Source", "--encode-sub-title", "Group",
+]  # fmt: skip
+
+
+def test_nfoforge_arguments_still_parse() -> None:
+    opts = options_from_args(build_parser().parse_args(NFOFORGE_ARGS))
+    assert opts.indexer is Indexer.LSMASH
+    assert opts.encode_index == Path("cache/enc-abc.lwi")
+    assert opts.crop.top == 140 and opts.crop.bottom == 140
+    assert opts.advanced_resize.left == 0.5
+    assert opts.re_sync == -3
+    assert opts.comparison_count == 12
+    assert opts.tone_map
+    assert opts.encode_title == "Group"
+    assert opts.field_filter is FieldFilter.AUTO
+    assert opts.style.color == "#fff000"
+
+
+def test_release_sub_title_alias() -> None:
+    args = build_parser().parse_args(["--source", "a", "--encode", "b", "--release-sub-title", "X"])
+    assert options_from_args(args).encode_title == "X"
+
+
+def test_mismatched_index_suffix_is_rejected(capsys) -> None:
+    assert main(["--source", "a", "--encode", "b", "--encode-index-path", "x.ffindex"]) == 2
+    assert "must end in .lwi" in capsys.readouterr().err
+
+
+def test_missing_inputs(capsys) -> None:
+    assert main(["--source", "a"]) == 2
+
+
+def test_ass_style() -> None:
+    assert hex_to_ass("#112233") == "&H332211"
+    style = SubtitleStyle(color="#fff000").ass()
+    assert style.startswith("Segoe UI,20,&H00F0FF,&H00000000,")
+    assert style.endswith(",7,10,10,10,1")
+
+
+def test_json_progress_lines() -> None:
+    out = io.StringIO()
+    reporter = Reporter(ProgressFormat.JSON, out=out, err=out)
+    reporter.step("index_source", "Source index completed", 15)
+    reporter.done("C:/out")
+    events = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert events[0] == {"event": "step", "step": "index_source", "message": "Source index completed",
+                         "progress": 15}  # fmt: skip
+    assert events[1]["event"] == "done" and events[1]["progress"] == 100
+
+
+def test_text_progress_keeps_the_lines_callers_match() -> None:
+    out = io.StringIO()
+    reporter = Reporter(out=out, err=out)
+    reporter.step("x", "Source index completed")
+    reporter.done("C:/out")
+    assert out.getvalue().splitlines() == ["Source index completed", "", "Output: C:/out"]

@@ -71,3 +71,9 @@ def test_text_progress_keeps_the_lines_callers_match() -> None:
     reporter.step("x", "Source index completed")
     reporter.done("C:/out")
     assert out.getvalue().splitlines() == ["Source index completed", "", "Output: C:/out"]
+
+
+def test_smart_picks_flag() -> None:
+    base = ["--source", "a", "--encode", "b"]
+    assert not options_from_args(build_parser().parse_args(base)).smart_picks
+    assert options_from_args(build_parser().parse_args([*base, "--smart-picks"])).smart_picks

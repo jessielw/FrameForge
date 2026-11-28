@@ -169,6 +169,10 @@ def run(opts: CompareOptions, report: Reporter) -> Path:
             rng,
             valid=lambda n: 0 <= n + offset < source_len,
             log=report.info,
+            # Judged at the offset known so far: the sync check below moves it by a few frames at
+            # most, and sharpness barely changes over that.
+            judge=source if opts.smart_picks else None,
+            judge_offset=offset,
         )
         if opts.verify_sync:
             report.step("verify", "\nVerifying sync", 40)

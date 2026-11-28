@@ -29,6 +29,10 @@ output layout and progress lines NfoForge reads are unchanged.
   written to. FrameForge no longer writes indexes next to the media.
 - **Solid frames skipped.** A comparison pick that lands on a black (or single-colour) frame moves to the
   nearest frame with content. Dark gradients and other low-detail frames are kept: they show banding.
+- **--smart-picks**: each comparison moves to the sharpest, stillest frame within half a second of its
+  spot, so motion blur, soft focus, cuts and flashes are passed over. Judged on the source, so the picks
+  don't favour the frames the encode kept best. Still a B frame when the encode has them. Costs one more
+  source decode per pick: about 1 s each on a heavy 4K source, a fraction of that at 1080p.
 - **Sync check on held frames.** When no single sample has a clear winner (limited animation, static
   shots), the samples are combined: one next to a cut rules out the offsets across the cut, and the sync
   is confirmed when exactly one offset is left. Samples that clearly disagree still make it inconclusive.

@@ -125,6 +125,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--comparison-count", type=_ranged(1, 1000), default=20, help="comparisons to generate (default 20)"
     )
     pick.add_argument(
+        "--smart-picks",
+        action="store_true",
+        help="move each pick to the sharpest, stillest frame within half a second "
+        "(avoids motion blur, cuts and soft focus; judged on the source)",
+    )
+    pick.add_argument(
         "--start-trim", type=_ranged(0, 100), default=12, help="percent of the encode skipped at the start (default 12)"
     )
     pick.add_argument(
@@ -206,6 +212,7 @@ def options_from_args(args: argparse.Namespace) -> CompareOptions:
         index_dir=args.index_dir,
         frames=args.frames,
         comparison_count=args.comparison_count,
+        smart_picks=args.smart_picks,
         start_trim=args.start_trim,
         end_trim=args.end_trim,
         crop=Crop(args.left_crop, args.right_crop, args.top_crop, args.bottom_crop),

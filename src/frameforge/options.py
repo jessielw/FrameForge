@@ -139,6 +139,8 @@ class CompareOptions:
     frames: tuple[int, ...] | None = None
     """Explicit `source:encode` frame pairs, flattened (s1, e1, s2, e2, ...). Disables auto sync."""
     comparison_count: int = 20
+    smart_picks: bool = False
+    """Move each pick to the sharpest, stillest frame within half a second, judged on the source."""
     start_trim: int = 12
     end_trim: int = 12
 

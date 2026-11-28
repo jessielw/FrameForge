@@ -78,3 +78,66 @@ def test_dark_gradient_is_not_blank() -> None:
     gradient = _strips([16 + 2 * i for i in range(10)])  # luma 16..34 in steps
     assert not is_blank(with_luma_range(gradient).get_frame(0))
     assert is_blank(with_luma_range(_solid(1)).get_frame(0))
+
+
+def _focus_runs(length: int) -> vs.VideoNode:
+    """One still image, blurred for 10 frames, then sharp for 10, and so on (sharp: n % 20 >= 10)."""
+    core = vs_core()
+    still = _content(1) * length
+    blurred = core.std.BoxBlur(still, hradius=12, vradius=12)
+    return core.std.Splice([still[n] if n % 20 >= 10 else blurred[n] for n in range(length)])
+
+
+def _motion_runs(length: int) -> vs.VideoNode:
+    """Changing for 10 frames, then held for 10, and so on (held: n % 20 >= 10)."""
+    content = _content(length)
+    return vs_core().std.Splice([content[n] if n % 20 < 10 else content[n - n % 20 + 10] for n in range(length)])
+
+
+def test_smart_picks_take_the_sharp_frames() -> None:
+    clip = _focus_runs(300)
+    for seed in range(5):
+        picked = pick_comparison_frames(clip, 6, 0, 0, random.Random(seed), log=lambda _m: None, judge=clip)
+        assert len(picked) == 6, (seed, picked)
+        assert all(n % 20 >= 10 for n in picked), (seed, picked)
+
+
+def test_smart_picks_take_the_still_frames() -> None:
+    clip = _motion_runs(300)
+    for seed in range(5):
+        picked = pick_comparison_frames(clip, 6, 0, 0, random.Random(seed), log=lambda _m: None, judge=clip)
+        # A held run's first frame is a change from the run before it.
+        assert all(n % 20 > 10 for n in picked), (seed, picked)
+
+
+def test_smart_picks_judge_at_the_offset() -> None:
+    # The judged clip runs 7 frames ahead: encode frame n is judged on its frame n + 7.
+    clip = _focus_runs(300)
+    judge = _content(7) + clip
+    picked = pick_comparison_frames(clip, 6, 0, 0, random.Random(1), log=lambda _m: None, judge=judge, judge_offset=7)
+    assert all(n % 20 >= 10 for n in picked), picked
+
+
+def test_smart_picks_move_off_a_black_stretch() -> None:
+    content = _content(200)
+    clip = content[0:50] + _solid(60) + content[110:200] + _solid(40)
+    for seed in range(5):
+        picked = pick_comparison_frames(clip, 4, 0, 0, random.Random(seed), log=lambda _m: None, judge=clip)
+        assert not [n for n in picked if 50 <= n < 110 or n >= 200], (seed, picked)
+        assert len(picked) >= 3
+
+
+def test_smart_picks_respect_validity() -> None:
+    clip = _focus_runs(300)
+    picked = pick_comparison_frames(
+        clip, 10, 0, 0, random.Random(2), valid=lambda n: n < 250, log=lambda _m: None, judge=clip
+    )
+    assert picked and all(n < 250 for n in picked)
+    assert len(picked) == len(set(picked))
+
+
+def test_smart_picks_look_back_from_black_to_the_end() -> None:
+    clip = _content(100) + _solid(200)  # the last target lands in black that runs to the end
+    picked = pick_comparison_frames(clip, 3, 0, 0, random.Random(0), log=lambda _m: None, judge=clip)
+    assert picked and all(n < 100 for n in picked), picked
+    assert len(picked) == 3, picked

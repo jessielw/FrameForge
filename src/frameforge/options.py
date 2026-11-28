@@ -30,6 +30,15 @@ class FieldFilter(StrEnum):
     ASSUME_FPS = "assume-fps"
 
 
+class SyncImages(StrEnum):
+    """When to write the img_sync images (encode references and nearby source frames)."""
+
+    ALWAYS = "always"
+    AUTO = "auto"
+    """Only when the automatic sync check is off or inconclusive."""
+    NEVER = "never"
+
+
 @dataclass(frozen=True, slots=True)
 class Crop:
     left: int = 0
@@ -140,6 +149,7 @@ class CompareOptions:
     field_filter: FieldFilter = FieldFilter.AUTO
     use_videoforge: bool = True
     verify_sync: bool = True
+    sync_images: SyncImages = SyncImages.ALWAYS
     re_sync: int = 0
     """Frames added to every source frame number (negative: the source is earlier)."""
 

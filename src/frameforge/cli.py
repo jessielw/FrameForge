@@ -23,6 +23,7 @@ from frameforge.options import (
     FieldFilter,
     Indexer,
     SubtitleStyle,
+    SyncImages,
     hex_to_ass,
 )
 from frameforge.progress import ProgressFormat, Reporter
@@ -103,6 +104,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-videoforge", action="store_true", help="ignore VideoForge job records and indexes next to the source"
     )
     sync.add_argument("--no-verify-sync", action="store_true", help="skip the image-similarity sync check")
+    sync.add_argument(
+        "--sync-images",
+        choices=[s.value for s in SyncImages],
+        default=SyncImages.ALWAYS.value,
+        help="when to write the img_sync images for checking the sync by eye: always (default), "
+        "auto (only when the sync check is off or inconclusive), never",
+    )
     sync.add_argument(
         "--re-sync", type=int, default=0, help="frames added to the source frame numbers (e.g. --re-sync=-3)"
     )
@@ -208,6 +216,7 @@ def options_from_args(args: argparse.Namespace) -> CompareOptions:
         field_filter=FieldFilter(args.field_filter),
         use_videoforge=not args.no_videoforge,
         verify_sync=not args.no_verify_sync,
+        sync_images=SyncImages(args.sync_images),
         re_sync=args.re_sync,
         png_compression=args.png_compression,
         source_title=args.source_sub_title,

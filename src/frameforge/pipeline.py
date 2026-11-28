@@ -11,7 +11,7 @@ import vapoursynth as vs
 from frameforge import frames as frame_picks, indexing, plugins, render, sync, videoforge
 from frameforge._core import vs_core
 from frameforge.errors import FrameForgeError
-from frameforge.options import AdvancedResize, CompareOptions, Crop, FieldFilter, Indexer
+from frameforge.options import AdvancedResize, CompareOptions, Crop, FieldFilter, Indexer, SyncImages
 from frameforge.progress import Reporter
 
 VERIFY_SAMPLES = 8
@@ -94,6 +94,9 @@ def run(opts: CompareOptions, report: Reporter) -> Path:
     cache_dir = opts.index_dir or indexing.default_cache_dir()
     source_indexer = _source_indexer(opts, job, report)
 
+    # One after the other on purpose: opening two L-SMASH-Works sources at once from different
+    # threads crashes the process (access violation, "Stream index 0 not found"), and over a
+    # network share it only saved ~8% anyway.
     report.step("index_source", "Indexing source", 2)
     src = indexing.open_clip(
         opts.source,
@@ -150,6 +153,7 @@ def run(opts: CompareOptions, report: Reporter) -> Path:
 
     rng = random.Random(opts.seed)
     offset = opts.re_sync
+    sync_confirmed = False
     if opts.frames:
         pairs = list(zip(opts.frames[0::2], opts.frames[1::2], strict=True))
         for s, e in pairs:
@@ -170,6 +174,7 @@ def run(opts: CompareOptions, report: Reporter) -> Path:
             report.step("verify", "\nVerifying sync", 40)
             samples = _verify_frames(picked, len(encode), opts.start_trim, opts.end_trim)
             measured = sync.measure_offset(source, encode, samples, offset)
+            sync_confirmed = measured.offset is not None
             if measured.offset is None:
                 report.warning(
                     f"Sync check inconclusive ({measured.confident} of {measured.samples} samples "
@@ -210,7 +215,11 @@ def run(opts: CompareOptions, report: Reporter) -> Path:
     try:
         report.step("folders", "\nCreating temporary folders for images", 45)
         staged = render.staging_dir(output)
-        with_sync = not opts.frames
+        with_sync = not opts.frames and (
+            opts.sync_images is SyncImages.ALWAYS or (opts.sync_images is SyncImages.AUTO and not sync_confirmed)
+        )
+        if not opts.frames and not with_sync:
+            report.info("Skipping the img_sync images (--sync-images)")
         staged.create(with_sync)
         report.step("folders", "Folder creation completed", 48)
 

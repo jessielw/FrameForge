@@ -22,6 +22,8 @@ output layout and progress lines NfoForge reads are unchanged.
 - **Sync check.** Image similarity around sampled frames confirms the sync and corrects a constant offset
   automatically (**--no-verify-sync** skips it). It samples at least 8 frames, even with a low
   **--comparison-count**. **--re-sync** still adds a manual offset.
+- **--sync-images** {always, auto, never}: `auto` skips the img_sync images (half of the PNGs) when the
+  sync check is conclusive. The default, `always`, keeps them for callers that show them.
 - **Index reuse.** Indexes from VideoForge's `*_tmp`, StaxRip's `*_temp` and 1.x are found automatically.
   They are copied into FrameForge's own cache (**--index-dir**, default the user cache folder) and never
   written to. FrameForge no longer writes indexes next to the media.

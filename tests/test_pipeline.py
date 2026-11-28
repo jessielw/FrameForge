@@ -105,3 +105,24 @@ def test_verify_frames_spreads_enough_picks() -> None:
     frames = _verify_frames(picked, total=1200, start_trim=0, end_trim=0)
     assert len(frames) == VERIFY_SAMPLES
     assert set(frames) <= set(picked)
+
+
+@pytest.mark.parametrize(("mode", "expect_sync"), [("always", True), ("auto", False), ("never", False)])
+def test_sync_images_option(tmp_path: Path, mode: str, expect_sync: bool) -> None:
+    from frameforge.options import SyncImages
+
+    film = write_y4m(tmp_path / "film.y4m", film_frames(240), FILM)
+    output, events = _run(tmp_path, film, film, sync_images=SyncImages(mode))
+
+    assert len(_pairs(output / "img_comparison")) == 8
+    assert any(e.get("event") == "sync" and "verified" in e["message"] for e in events)
+    assert bool(list(output.glob("img_sync/**/*.png"))) is expect_sync
+
+
+def test_sync_images_auto_keeps_them_without_the_check(tmp_path: Path) -> None:
+    from frameforge.options import SyncImages
+
+    film = write_y4m(tmp_path / "film.y4m", film_frames(240), FILM)
+    output, _ = _run(tmp_path, film, film, sync_images=SyncImages.AUTO, verify_sync=False)
+
+    assert len(list((output / "img_sync").glob("*.png"))) == 2

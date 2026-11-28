@@ -53,7 +53,7 @@ def test_reference_lines_up_with_encode_frames() -> None:
     source = core.std.Splice(frames)
 
     def level(clip: vs.VideoNode, n: int) -> int:
-        return clip.std.PlaneStats().get_frame(n).props["PlaneStatsMax"]
+        return clip.std.PlaneStats().get_frame(n).props["PlaneStatsMax"]  # type: ignore[reportAttributeAccessIssue]
 
     assert level(_align_reference(source, 0), 4) == 4
     assert level(_align_reference(source, 3), 4) == 7  # encode frame 4 pairs with source frame 7

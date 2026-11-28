@@ -88,7 +88,7 @@ Run `frameforge --help` for the full list. The main groups:
 | Group | Options |
 | --- | --- |
 | Frames | `--comparison-count` (20), `--smart-picks`, `--start-trim`/`--end-trim` (12%), `--frames s1:e1:s2:e2`, `--seed` |
-| Image | `--left/right/top/bottom-crop`, `--adv-resize-*`, `--tone-map`, `--png-compression {0,1,2}` |
+| Image | `--left/right/top/bottom-crop`, `--adv-resize-*`, `--tone-map {auto,on,off}` (default auto: on for PQ video; `--no-tone-map` skips), `--png-compression {0,1,2}` |
 | Titles | `--source-sub-title`, `--encode-sub-title`, `--sub-*` (font, size, colors, alignment, margins...) |
 | Indexing | `--indexer {lsmash,ffms2}`, `--source-indexer`, `--index-dir`, `--plugin-dir` |
 | Output | `--image-dir`, `--progress {text,json}` |

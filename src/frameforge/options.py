@@ -30,6 +30,15 @@ class FieldFilter(StrEnum):
     ASSUME_FPS = "assume-fps"
 
 
+class ToneMap(StrEnum):
+    """Whether to tone map HDR to SDR before the images are written."""
+
+    AUTO = "auto"
+    """On when the source (or encode) is PQ (HDR10 / HDR10+ / Dolby Vision with a PQ base layer)."""
+    ON = "on"
+    OFF = "off"
+
+
 class SyncImages(StrEnum):
     """When to write the img_sync images (encode references and nearby source frames)."""
 
@@ -146,7 +155,7 @@ class CompareOptions:
 
     crop: Crop = field(default_factory=Crop)
     advanced_resize: AdvancedResize = field(default_factory=AdvancedResize)
-    tone_map: bool = False
+    tone_map: ToneMap = ToneMap.AUTO
 
     field_filter: FieldFilter = FieldFilter.AUTO
     use_videoforge: bool = True

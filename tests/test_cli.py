@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from frameforge.cli import build_parser, main, options_from_args
-from frameforge.options import FieldFilter, Indexer, SubtitleStyle, hex_to_ass
+from frameforge.options import FieldFilter, Indexer, SubtitleStyle, ToneMap, hex_to_ass
 from frameforge.progress import ProgressFormat, Reporter
 
 # The exact arguments NfoForge (backend/images.py) sends.
@@ -27,10 +27,20 @@ def test_nfoforge_arguments_still_parse() -> None:
     assert opts.advanced_resize.left == 0.5
     assert opts.re_sync == -3
     assert opts.comparison_count == 12
-    assert opts.tone_map
+    assert opts.tone_map is ToneMap.ON
     assert opts.encode_title == "Group"
     assert opts.field_filter is FieldFilter.AUTO
     assert opts.style.color == "#fff000"
+
+
+def test_tone_map_defaults_to_auto_with_an_opt_out() -> None:
+    def mode(*extra: str) -> ToneMap:
+        return options_from_args(build_parser().parse_args(["--source", "a", "--encode", "b", *extra])).tone_map
+
+    assert mode() is ToneMap.AUTO
+    assert mode("--tone-map") is ToneMap.ON
+    assert mode("--tone-map", "off") is ToneMap.OFF
+    assert mode("--no-tone-map") is ToneMap.OFF
 
 
 def test_release_sub_title_alias() -> None:

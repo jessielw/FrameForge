@@ -24,6 +24,7 @@ from frameforge.options import (
     Indexer,
     SubtitleStyle,
     SyncImages,
+    ToneMap,
     hex_to_ass,
 )
 from frameforge.progress import ProgressFormat, Reporter
@@ -147,7 +148,21 @@ def build_parser() -> argparse.ArgumentParser:
     img.add_argument("--adv-resize-right", type=float, default=0.0, help="advanced resize: taken off the right")
     img.add_argument("--adv-resize-top", type=float, default=0.0, help="advanced resize: src_top")
     img.add_argument("--adv-resize-bottom", type=float, default=0.0, help="advanced resize: taken off the bottom")
-    img.add_argument("--tone-map", action="store_true", help="tone map HDR to SDR")
+    img.add_argument(
+        "--tone-map",
+        nargs="?",
+        const=ToneMap.ON.value,
+        default=ToneMap.AUTO.value,
+        choices=[t.value for t in ToneMap],
+        help="tone map HDR to SDR: auto (default) when the video is PQ, on, or off; bare --tone-map forces on",
+    )
+    img.add_argument(
+        "--no-tone-map",
+        action="store_const",
+        const=ToneMap.OFF.value,
+        dest="tone_map",
+        help="same as --tone-map off",
+    )
     img.add_argument(
         "--fpng-compression",
         "--png-compression",
@@ -219,7 +234,7 @@ def options_from_args(args: argparse.Namespace) -> CompareOptions:
         advanced_resize=AdvancedResize(
             args.adv_resize_left, args.adv_resize_right, args.adv_resize_top, args.adv_resize_bottom
         ),
-        tone_map=args.tone_map,
+        tone_map=ToneMap(args.tone_map),
         field_filter=FieldFilter(args.field_filter),
         use_videoforge=not args.no_videoforge,
         verify_sync=not args.no_verify_sync,

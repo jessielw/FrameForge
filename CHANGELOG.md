@@ -12,6 +12,10 @@ output layout and progress lines NfoForge reads are unchanged.
 
 ### Added
 
+- **Automatic tone mapping.** PQ (HDR10, HDR10+, Dolby Vision with a PQ base) is detected from the video's
+  transfer tag and tone mapped to SDR without a flag. **--tone-map {auto,on,off}** (bare **--tone-map** still
+  forces it on) and **--no-tone-map** override it. The encode is now measured against the source frames it
+  pairs with, so a re-sync offset no longer skews its brightness curve.
 - **IVTC-aware sync.** Telecined sources (e.g. 1080i29.97 Blu-rays) against field-matched/decimated
   encodes (23.976) now line up frame for frame. 1.x only knew 2:1 deinterlacing and drifted on 5:4.
 - **VideoForge integration.** The encode's VideoForge job record (`<source>_tmp/*/*.videoforge.json`) is

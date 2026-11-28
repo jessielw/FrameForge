@@ -11,7 +11,7 @@ import vapoursynth as vs
 from frameforge import frames as frame_picks, indexing, plugins, render, sync, videoforge
 from frameforge._core import vs_core
 from frameforge.errors import FrameForgeError
-from frameforge.options import AdvancedResize, CompareOptions, Crop, FieldFilter, Indexer, SyncImages
+from frameforge.options import AdvancedResize, CompareOptions, Crop, FieldFilter, Indexer, SyncImages, ToneMap
 from frameforge.progress import Reporter
 
 VERIFY_SAMPLES = 8
@@ -21,6 +21,41 @@ def _crop(clip: vs.VideoNode, crop: Crop) -> vs.VideoNode:
     if not crop:
         return clip
     return vs_core().std.Crop(clip, left=crop.left, right=crop.right, top=crop.top, bottom=crop.bottom)
+
+
+TRANSFER_PQ = 16
+TRANSFER_HLG = 18
+
+
+def _transfer(clip: vs.VideoNode) -> int | None:
+    value = clip.get_frame(0).props.get("_Transfer")
+    return value if isinstance(value, int) else None
+
+
+def _should_tone_map(mode: ToneMap, source: vs.VideoNode, encode: vs.VideoNode, report: Reporter) -> bool:
+    """Whether to tone map. The tonemapper only understands PQ, so auto looks at the clips' transfer."""
+    transfers = {_transfer(source), _transfer(encode)}
+    if mode is ToneMap.OFF:
+        return False
+    if mode is ToneMap.AUTO:
+        if TRANSFER_PQ in transfers:
+            report.info("PQ video detected, tone mapping to SDR (--no-tone-map to skip)")
+            return True
+        if TRANSFER_HLG in transfers:
+            report.warning("HLG video detected; tone mapping only supports PQ, so the images are left as they are")
+        return False
+    if TRANSFER_PQ not in transfers:
+        report.warning("--tone-map was given but the video isn't tagged PQ; the result may look wrong")
+    return True
+
+
+def _align_reference(source: vs.VideoNode, offset: int) -> vs.VideoNode:
+    """The source with frame n being the one that pairs with encode frame n, for measuring brightness."""
+    if offset > 0:
+        return source[offset:]
+    if offset < 0:
+        return source[0] * -offset + source
+    return source
 
 
 def _match_size(source: vs.VideoNode, encode: vs.VideoNode, adv: AdvancedResize) -> vs.VideoNode:
@@ -203,10 +238,11 @@ def run(opts: CompareOptions, report: Reporter) -> Path:
                 )
         pairs = [(e + offset, e) for e in picked if 0 <= e + offset < source_len]
 
-    if opts.tone_map:
+    if _should_tone_map(opts.tone_map, source, encode, report):
         from awsmfunc import DynamicTonemap
 
-        reference = source
+        # The encode is measured on the source frames it pairs with, so its brightness curve matches.
+        reference = _align_reference(source, offset)
         source = DynamicTonemap(clip=source, libplacebo=False)
         encode = DynamicTonemap(clip=encode, reference=reference, libplacebo=False)
 

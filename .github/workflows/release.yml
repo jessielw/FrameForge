@@ -1,8 +1,8 @@
 name: Release
 
 # A version tag (2.0.0, as in pyproject.toml; no "v") builds the portable zip, checks that the wheel builds and
-# installs, and adds the zip to the release for that tag (a draft you made, or a new one with the version's
-# CHANGELOG.md section). Publishing the draft is done by hand.
+# installs, and publishes a release for that tag with the zip (a draft you made gets the files and is published;
+# otherwise a new release is created with the version's CHANGELOG.md section).
 on:
   push:
     tags:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to draft the release for (e.g. 2.0.0); empty builds artifacts only"
+        description: "Tag to release (e.g. 2.0.0); empty builds artifacts only"
         required: false
         type: string
 
@@ -80,7 +80,7 @@ jobs:
           /tmp/ff/bin/python scripts/smoke.py /tmp/ff/bin/frameforge
 
   release:
-    name: Draft release
+    name: Publish release
     needs: [portable, python-package]
     if: github.event_name == 'push' || inputs.tag != ''
     runs-on: ubuntu-latest
@@ -112,18 +112,19 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Create draft release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # A release you already drafted in the UI for this tag gets the files (and the notes, if its body
-          # is empty); otherwise a new draft is created. Drafts only show up in the list, not by tag.
+          # is empty) and is published; otherwise a new release is created. Drafts only show up in the list.
           existing=$(gh release list --limit 100 --json tagName,isDraft \
             --jq "[.[] | select(.tagName == \"$TAG\")] | length")
           if [[ "$existing" -gt 0 ]]; then
             gh release upload "$TAG" artifacts/* --clobber
             body=$(gh release view "$TAG" --json body --jq .body 2>/dev/null || true)
             [[ -n "$body" ]] || gh release edit "$TAG" --notes-file notes.md
+            gh release edit "$TAG" --draft=false
           else
-            gh release create "$TAG" artifacts/* --draft --title "$TAG" --notes-file notes.md --verify-tag
+            gh release create "$TAG" artifacts/* --title "$TAG" --notes-file notes.md --verify-tag
           fi

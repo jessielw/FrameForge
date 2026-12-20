@@ -17,7 +17,8 @@ nothing is indexed.
 2. Get FFmpeg with **libzimg** and **libass** (most builds have both):
    - Windows: the [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) or [BtbN](https://github.com/BtbN/FFmpeg-Builds/releases) builds
    - Linux: your package manager's `ffmpeg`
-   - macOS: `brew install ffmpeg`
+   - macOS: `brew tap homebrew-ffmpeg/ffmpeg && brew install homebrew-ffmpeg/ffmpeg/ffmpeg --with-zimg`
+     (Homebrew's own `ffmpeg` has neither)
 3. Put `ffmpeg` and `ffprobe` on PATH or next to `frameforge`, or pass `--ffmpeg`/`--ffprobe`.
 
 Check the setup with:

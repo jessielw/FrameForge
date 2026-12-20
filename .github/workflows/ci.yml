@@ -41,7 +41,10 @@ jobs:
 
       - name: FFmpeg (macOS)
         if: runner.os == 'macOS'
-        run: brew install ffmpeg
+        # Homebrew's own ffmpeg has no libzimg or libass; the homebrew-ffmpeg tap builds them in
+        run: |
+          brew tap homebrew-ffmpeg/ffmpeg
+          brew install homebrew-ffmpeg/ffmpeg/ffmpeg --with-zimg
 
       - name: FFmpeg (Windows)
         if: runner.os == 'Windows'

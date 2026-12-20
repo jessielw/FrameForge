@@ -205,7 +205,7 @@ impl Renderer<'_> {
             None
         };
         vf.push(chain.filters.clone());
-        vf.push(format!("ass={label}"));
+        vf.push(format!("ass=filename={label}"));
         cmd.args([
             "-map",
             "0:v:0",

@@ -53,8 +53,8 @@ jobs:
       - name: Lint
         run: cargo clippy --all-targets --locked -- -D warnings
 
-      - name: Tests
-        run: cargo test --locked
-
       - name: Doctor
         run: cargo run --locked -- doctor
+
+      - name: Tests
+        run: cargo test --locked

@@ -7,6 +7,7 @@
 //! --*-index-path, --index-dir, --plugin-dir) are still accepted, and ignored: nothing is indexed.
 
 mod doctor;
+mod dovi;
 mod grab;
 mod media;
 mod options;

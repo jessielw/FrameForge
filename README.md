@@ -62,6 +62,13 @@ Source frame numbers are always the source file's own, so any player shows the s
 
 The `img_sync` images are there for a manual look.
 
+### HDR and Dolby Vision
+
+PQ video (HDR10, HDR10+, Dolby Vision profiles 7 and 8) is tone mapped to SDR for viewing with a static
+Hable curve (`--tone-map`). Dolby Vision **profile 5** has no HDR10 base layer, so FrameForge applies each
+frame's Dolby Vision reshaping itself, on the CPU, before tone mapping: no GPU or Vulkan is needed, so it
+works on headless servers too.
+
 ### Frame timestamps
 
 Frame N's timestamp is computed for constant frame rate video, from the first frame's timestamp as the

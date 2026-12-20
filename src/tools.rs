@@ -83,6 +83,10 @@ pub fn run(cmd: &mut Command) -> Result<Output> {
         .stderr(Stdio::piped())
         .output()
         .with_context(|| format!("could not start {:?}", cmd.get_program()))?;
+    check(cmd, output)
+}
+
+fn check(cmd: &Command, output: Output) -> Result<Output> {
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let tail: Vec<&str> = stderr.lines().rev().take(6).collect();
@@ -98,6 +102,27 @@ pub fn run(cmd: &mut Command) -> Result<Output> {
         );
     }
     Ok(output)
+}
+
+/// [`run`], writing `input` to the program's stdin.
+pub fn run_with_input(cmd: &mut Command, input: &[u8]) -> Result<Output> {
+    use std::io::Write;
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .with_context(|| format!("could not start {:?}", cmd.get_program()))?;
+    let mut stdin = child.stdin.take().context("no stdin")?;
+    let output = std::thread::scope(|scope| {
+        // a program that fails early stops reading; its error is in the output below
+        scope.spawn(move || {
+            let _ = stdin.write_all(input);
+        });
+        child.wait_with_output()
+    })
+    .with_context(|| format!("{:?} failed", cmd.get_program()))?;
+    check(cmd, output)
 }
 
 /// How many ffmpeg processes to run at once (each one decodes with several threads itself).

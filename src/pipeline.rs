@@ -31,7 +31,9 @@ fn describe(m: &Media) -> String {
     } else {
         ""
     };
-    let hdr = if m.is_pq() {
+    let hdr = if m.dovi_reshape {
+        ", Dolby Vision profile 5 (reshaped on the CPU)"
+    } else if m.is_pq() {
         ", PQ"
     } else if m.is_hlg() {
         ", HLG"

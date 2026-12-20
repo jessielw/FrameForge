@@ -12,9 +12,10 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 
+use crate::dovi::Rpu;
 use crate::media::Media;
 use crate::options::Crop;
-use crate::tools::{Tools, run};
+use crate::tools::{Tools, run, run_with_input};
 
 pub const COMPARISON_DIR: &str = "img_comparison";
 pub const SELECTED_DIR: &str = "img_selected";
@@ -100,10 +101,16 @@ pub fn side_chain(
     } else {
         String::new()
     };
-    let input = format!("matrixin={}:rangein={}", zscale_matrix(m), zscale_range(m));
+    let input = if m.dovi_reshape {
+        // dovi.rs hands over PQ BT.2020 RGB
+        parts.push("format=gbrp16le".into());
+        "matrixin=gbr:rangein=full:m=gbr".to_string()
+    } else {
+        format!("matrixin={}:rangein={}", zscale_matrix(m), zscale_range(m))
+    };
     if tone_map {
         parts.push(format!(
-            "zscale={resize}{input}:transferin=smpte2084:primariesin={}:t=linear:npl=100",
+            "zscale={resize}{input}:transferin=smpte2084:primariesin={0}:t=linear:npl=100:p={0}",
             if m.primaries.as_deref() == Some("bt709") {
                 "709"
             } else {
@@ -172,41 +179,58 @@ impl Renderer<'_> {
             vf.push(pre.clone());
             vf.push(format!("select=eq(n\\,{lead})"));
         }
+        let seek = format!("{:.6}", media.seek_time(job.frame - lead));
+        let mut cmd = self.tools.ffmpeg();
+        cmd.current_dir(&self.labels);
+        let pixels = if media.dovi_reshape {
+            // Decode the frame and its RPU, reshape it here, and feed the result to the second ffmpeg.
+            vf.push("showinfo=checksum=0,format=yuv444p16le".into());
+            let decoded = run(self
+                .tools
+                .ffmpeg()
+                .args(["-v", "info", "-nostats", "-ss", &seek, "-i"])
+                .arg(&media.path)
+                .args(["-map", "0:v:0", "-an", "-sn", "-dn", "-fps_mode", "passthrough"])
+                .args(["-vf", &vf.join(","), "-frames:v", "1", "-f", "rawvideo", "-"]))
+            .with_context(|| format!("could not decode frame {}", job.frame))?;
+            let rpu = Rpu::from_showinfo(&String::from_utf8_lossy(&decoded.stderr))
+                .with_context(|| format!("Dolby Vision frame {}", job.frame))?;
+            let rgb = rpu.convert(&decoded.stdout, media.width as usize, media.height as usize)?;
+            vf.clear();
+            cmd.args(["-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb48le"])
+                .args(["-s", &format!("{}x{}", media.width, media.height), "-i", "-"]);
+            Some(rgb)
+        } else {
+            cmd.args(["-v", "error", "-ss", &seek, "-i"]).arg(&media.path);
+            None
+        };
         vf.push(chain.filters.clone());
         vf.push(format!("ass={label}"));
-        run(self
-            .tools
-            .ffmpeg()
-            .current_dir(&self.labels)
-            .args([
-                "-v",
-                "error",
-                "-ss",
-                &format!("{:.6}", media.seek_time(job.frame - lead)),
-                "-i",
-            ])
-            .arg(&media.path)
-            .args([
-                "-map",
-                "0:v:0",
-                "-an",
-                "-sn",
-                "-dn",
-                "-fps_mode",
-                "passthrough",
-                "-vf",
-                &vf.join(","),
-            ])
-            .args([
-                "-frames:v",
-                "1",
-                "-c:v",
-                "png",
-                "-compression_level",
-                &self.png_level.to_string(),
-            ])
-            .args(["-update", "1", "-y"])
-            .arg(&job.path))
+        cmd.args([
+            "-map",
+            "0:v:0",
+            "-an",
+            "-sn",
+            "-dn",
+            "-fps_mode",
+            "passthrough",
+            "-vf",
+            &vf.join(","),
+        ])
+        .args([
+            "-frames:v",
+            "1",
+            "-c:v",
+            "png",
+            "-compression_level",
+            &self.png_level.to_string(),
+        ])
+        .args(["-update", "1", "-y"])
+        .arg(&job.path);
+        match pixels {
+            Some(rgb) => run_with_input(&mut cmd, &rgb),
+            None => run(&mut cmd),
+        }
         .with_context(|| format!("could not write {}", job.path.display()))?;
         if !job.path.is_file() {
             anyhow::bail!(

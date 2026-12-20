@@ -49,6 +49,9 @@ pub struct Media {
     pub primaries: Option<String>,
     pub matrix: Option<String>,
     pub range: Option<String>,
+    /// Dolby Vision profile 5: the pixels only look right after the RPU's reshaping (see dovi.rs),
+    /// which turns them into PQ BT.2020 RGB.
+    pub dovi_reshape: bool,
     pub timeline: Timeline,
 }
 
@@ -82,7 +85,8 @@ impl Media {
             .args([
                 "-show_entries",
                 "stream=width,height,r_frame_rate,avg_frame_rate,nb_frames,field_order,color_transfer,\
-             color_primaries,color_space,color_range,duration:stream_tags:format=duration,start_time",
+             color_primaries,color_space,color_range,duration:stream_tags:stream_side_data=dv_profile:\
+             format=duration,start_time",
                 "-of",
                 "json",
             ])
@@ -143,6 +147,17 @@ impl Media {
         if frames == 0 {
             bail!("{} has no frames", path.display());
         }
+        let dovi_reshape = stream["side_data_list"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|d| d["dv_profile"].as_u64() == Some(5)));
+        let (transfer, primaries) = if dovi_reshape {
+            (Some("smpte2084".to_string()), Some("bt2020".to_string()))
+        } else {
+            (
+                str_field(stream, "color_transfer"),
+                str_field(stream, "color_primaries"),
+            )
+        };
         Ok(Self {
             path: path.to_path_buf(),
             width,
@@ -152,10 +167,11 @@ impl Media {
             frames,
             start,
             field_order,
-            transfer: str_field(stream, "color_transfer"),
-            primaries: str_field(stream, "color_primaries"),
+            transfer,
+            primaries,
             matrix: str_field(stream, "color_space"),
             range: str_field(stream, "color_range"),
+            dovi_reshape,
             timeline,
         })
     }
@@ -294,6 +310,7 @@ mod tests {
             primaries: None,
             matrix: None,
             range: None,
+            dovi_reshape: false,
             timeline,
         }
     }

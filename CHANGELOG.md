@@ -22,6 +22,8 @@ the `--progress json` events and the flags callers pass keep working.
 - `--ffmpeg`, `--ffprobe`: which FFmpeg to use (default: next to FrameForge, else PATH).
 - `--exact-timestamps`: read every frame's timestamp, for files whose timestamps can't be trusted.
 - `--field-filter deinterlace`.
+- **Dolby Vision profile 5**: each frame's reshaping is applied on the CPU (the same math as libplacebo),
+  so profile 5 sources get correct colours without a GPU, also on headless servers.
 - `frameforge doctor` checks FFmpeg and the filters FrameForge uses.
 
 ### Changed

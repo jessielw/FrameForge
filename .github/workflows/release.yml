@@ -1,7 +1,7 @@
 name: Release
 
-# A version tag (2.0.0, as in pyproject.toml; no "v") builds the portable zip, checks that the wheel builds and
-# installs, and publishes a release for that tag with the zip (a draft you made gets the files and is published;
+# A version tag (3.0.0, as in Cargo.toml; no "v") builds FrameForge for Windows, Linux and macOS and
+# publishes a release for that tag with the archives (a draft you made gets the files and is published;
 # otherwise a new release is created with the version's CHANGELOG.md section).
 on:
   push:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to release (e.g. 2.0.0); empty builds artifacts only"
+        description: "Tag to release (e.g. 3.0.0); empty builds artifacts only"
         required: false
         type: string
 
@@ -21,67 +21,80 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  portable:
-    name: Portable (Windows x64)
-    runs-on: windows-latest
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { name: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { name: macos-arm64, os: macos-latest, target: aarch64-apple-darwin }
+          - { name: macos-x64, os: macos-latest, target: x86_64-apple-darwin }
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.12"
+      - name: Toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - name: musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
 
       - name: Tag matches the version
         if: github.event_name == 'push'
         shell: bash
         run: |
-          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           tag=$GITHUB_REF_NAME
-          tag=${tag/-alpha./a}; tag=${tag/-beta./b}; tag=${tag/-rc./rc}
           if [[ "$tag" != "$version" && "$tag" != "$version"-* ]]; then
-            echo "::error::tag $GITHUB_REF_NAME isn't pyproject.toml's version $version (or $version-<suffix>)"
+            echo "::error::tag $GITHUB_REF_NAME isn't Cargo.toml's version $version (or $version-<suffix>)"
             exit 1
           fi
 
-      - name: Build and smoke test
-        run: python scripts/build_portable.py
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          name="FrameForge-$version-${{ matrix.name }}"
+          mkdir -p "dist/$name"
+          bin="target/${{ matrix.target }}/release/frameforge"
+          [[ -f "$bin.exe" ]] && bin="$bin.exe"
+          cp "$bin" README.md LICENSE CHANGELOG.md "dist/$name/"
+          # a native build can run here: check that it starts
+          if [[ "${{ matrix.target }}" != "x86_64-apple-darwin" ]]; then "dist/$name/$(basename "$bin")" --version; fi
+          cd dist
+          if [[ "${{ runner.os }}" == "Windows" ]]; then
+            7z a -tzip "$name.zip" "$name" > /dev/null
+          else
+            tar -czf "$name.tar.gz" "$name"
+          fi
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: portable-windows-x64
-          path: build/portable/FrameForge-*-windows-x64.zip
+          name: ${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
           if-no-files-found: error
           retention-days: 7
 
-  python-package:
-    name: Packaging check (wheel)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
-
-      - name: Build
-        run: uv build
-
-      - name: Smoke test the wheel
-        run: |
-          uv venv /tmp/ff --python 3.12
-          uv pip install --python /tmp/ff/bin/python dist/*.whl
-          /tmp/ff/bin/python scripts/smoke.py /tmp/ff/bin/frameforge
-
   release:
     name: Publish release
-    needs: [portable, python-package]
+    needs: [build]
     if: github.event_name == 'push' || inputs.tag != ''
     runs-on: ubuntu-latest
     permissions:

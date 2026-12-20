@@ -1,0 +1,232 @@
+//! End to end: FrameForge on videos ffmpeg makes here (skipped when ffmpeg isn't on PATH).
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde_json::Value;
+
+fn tool(name: &str) -> Option<PathBuf> {
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|d| d.join(&file))
+        .find(|p| p.is_file())
+}
+
+fn have_ffmpeg() -> bool {
+    let ok = tool("ffmpeg").is_some() && tool("ffprobe").is_some();
+    // CI sets FRAMEFORGE_REQUIRE_FFMPEG so these never pass by skipping
+    assert!(
+        ok || std::env::var_os("FRAMEFORGE_REQUIRE_FFMPEG").is_none(),
+        "ffmpeg/ffprobe not on PATH"
+    );
+    if !ok {
+        eprintln!("skipped: ffmpeg/ffprobe not on PATH");
+    }
+    ok
+}
+
+fn work_dir(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn ffmpeg(args: &[&str]) {
+    let status = Command::new("ffmpeg")
+        .args(["-hide_banner", "-v", "error", "-y", "-nostdin"])
+        .args(args)
+        .status()
+        .expect("ffmpeg runs");
+    assert!(status.success(), "ffmpeg {args:?} failed");
+}
+
+/// 20 s of moving test pattern (with a frame counter) at 23.976.
+fn film(dir: &Path) -> PathBuf {
+    let path = dir.join("film.mkv");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=640x360:rate=24000/1001:duration=20",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "16",
+        "-g",
+        "48",
+        "-bf",
+        "3",
+        path.to_str().unwrap(),
+    ]);
+    path
+}
+
+fn run(source: &Path, encode: &Path, out: &Path, extra: &[&str]) -> Vec<Value> {
+    let output = Command::new(env!("CARGO_BIN_EXE_frameforge"))
+        .arg("--source")
+        .arg(source)
+        .arg("--encode")
+        .arg(encode)
+        .arg("--image-dir")
+        .arg(out)
+        .args([
+            "--progress",
+            "json",
+            "--comparison-count",
+            "4",
+            "--seed",
+            "1",
+            "--workers",
+            "2",
+        ])
+        .args(extra)
+        .output()
+        .expect("frameforge runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "frameforge failed:\n{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    stdout
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
+}
+
+/// (source frame, encode frame) of each comparison pair, from the file names.
+fn pairs(out: &Path) -> Vec<(usize, usize)> {
+    let mut names: Vec<String> = std::fs::read_dir(out.join("img_comparison"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    let frame = |n: &str| {
+        n.rsplit("__")
+            .next()
+            .unwrap()
+            .trim_end_matches(".png")
+            .parse::<usize>()
+            .unwrap()
+    };
+    let sources: Vec<usize> = names
+        .iter()
+        .filter(|n| n.contains("a_source__"))
+        .map(|n| frame(n))
+        .collect();
+    let encodes: Vec<usize> = names
+        .iter()
+        .filter(|n| n.contains("b_encode__"))
+        .map(|n| frame(n))
+        .collect();
+    assert_eq!(sources.len(), encodes.len());
+    sources.into_iter().zip(encodes).collect()
+}
+
+#[test]
+fn finds_a_constant_offset() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let dir = work_dir("offset");
+    let source = film(&dir);
+    let encode = dir.join("encode.mkv");
+    // the encode starts 10 frames into the source
+    ffmpeg(&[
+        "-i",
+        source.to_str().unwrap(),
+        "-vf",
+        "trim=start_frame=10,setpts=PTS-STARTPTS",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "24",
+        "-bf",
+        "3",
+        encode.to_str().unwrap(),
+    ]);
+    let out = dir.join("images");
+    let events = run(&source, &encode, &out, &["--sync-images", "always"]);
+
+    let sync = events
+        .iter()
+        .find(|e| e["event"] == "sync" && e.get("offset").is_some())
+        .expect("a sync event");
+    assert_eq!(sync["offset"], 10, "{sync}");
+    assert!(events.iter().any(|e| e["event"] == "done"));
+    let pairs = pairs(&out);
+    assert_eq!(pairs.len(), 4);
+    assert!(pairs.iter().all(|(s, e)| *s == e + 10), "{pairs:?}");
+    assert!(out.join("img_selected").is_dir());
+    let sync_refs = std::fs::read_dir(out.join("img_sync"))
+        .unwrap()
+        .filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "png"));
+    assert_eq!(sync_refs.count(), 2);
+    assert_eq!(
+        std::fs::read_dir(out.join("img_sync").join("sync1"))
+            .unwrap()
+            .count(),
+        11
+    );
+    // no staging folder is left behind
+    assert!(
+        std::fs::read_dir(&out)
+            .unwrap()
+            .all(|e| !e.unwrap().file_name().to_string_lossy().starts_with('.'))
+    );
+}
+
+#[test]
+fn matches_a_telecined_source() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let dir = work_dir("telecine");
+    let film = film(&dir);
+    // 3:2 pulldown to 29.97, as on a 1080i Blu-ray; the encode is the film itself
+    let source = dir.join("telecined.mkv");
+    ffmpeg(&[
+        "-i",
+        film.to_str().unwrap(),
+        "-vf",
+        "telecine=first_field=top:pattern=23",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "12",
+        "-flags",
+        "+ilme+ildct",
+        "-x264-params",
+        "tff=1",
+        source.to_str().unwrap(),
+    ]);
+    let out = dir.join("images");
+    let events = run(&source, &film, &out, &["--sync-images", "auto"]);
+
+    let plan = events
+        .iter()
+        .find(|e| e["event"] == "sync" && e.get("plan").is_some())
+        .expect("a field filter");
+    assert_eq!(plan["plan"], "ivtc");
+    assert!(
+        events.iter().any(|e| e["event"] == "sync"
+            && e["message"]
+                .as_str()
+                .is_some_and(|m| m.starts_with("Sync verified"))),
+        "sync not verified: {events:?}"
+    );
+    // 4 film frames become 5 telecined ones
+    for (s, e) in pairs(&out) {
+        let expected = e as f64 * 1.25;
+        assert!((s as f64 - expected).abs() <= 2.0, "source {s} for encode {e}");
+    }
+    // confirmed, so no sync images
+    assert!(!out.join("img_sync").exists());
+}

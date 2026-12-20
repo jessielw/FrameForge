@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ["master", "v2"]
+    branches: ["main", "rust"]
   pull_request:
   workflow_dispatch:
 
@@ -13,65 +13,51 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+  # the end-to-end tests make their own videos with ffmpeg; here they must run, not skip
+  FRAMEFORGE_REQUIRE_FFMPEG: "1"
+
 jobs:
-  python:
-    name: Python (${{ matrix.os }})
+  rust:
+    name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.12"
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - name: FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
-      # VapourSynth and the lsmas/vivtc/subtext plugins are wheels: the end-to-end tests run on both.
-      - name: Install dependencies
-        run: uv sync --frozen
+      - name: FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        # Homebrew's own ffmpeg has no libzimg or libass; the homebrew-ffmpeg tap builds them in
+        run: |
+          brew tap homebrew-ffmpeg/ffmpeg
+          brew install homebrew-ffmpeg/ffmpeg/ffmpeg --with-zimg
 
-      - name: Tests
-        run: uv run pytest -q -rs
-
-      - name: Type check
-        run: uv run basedpyright
-
-      - name: Lint
-        run: uv run ruff check .
+      - name: FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
 
       - name: Format
-        run: uv run ruff format . --check
+        run: cargo fmt --check
 
-  portable:
-    name: Portable build (Windows x64)
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
 
-      - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.12"
+      - name: Doctor
+        run: cargo run --locked -- doctor
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
-
-      # Builds the bundle and runs scripts/smoke.py through FrameForge.exe before zipping.
-      - name: Build and smoke test
-        run: python scripts/build_portable.py
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: portable-windows-x64
-          path: build/portable/FrameForge-*-windows-x64.zip
-          if-no-files-found: error
-          retention-days: 7
+      - name: Tests
+        run: cargo test --locked

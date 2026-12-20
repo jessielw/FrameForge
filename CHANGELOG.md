@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file starting wit
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - Unreleased
+
+A rewrite in Rust that reads video with FFmpeg. VapourSynth, its plugins and indexes are gone: FrameForge
+is one program that needs only `ffmpeg` and `ffprobe`, on Windows, Linux and macOS. The output layout,
+the `--progress json` events and the flags callers pass keep working.
+
+### Added
+
+- **Builds for Windows, Linux and macOS** (x64, and Apple silicon), one file each.
+- **No indexing.** Frame timestamps are computed for constant frame rate video (variable frame rate
+  video reads them in one pass), so a run starts at once instead of indexing both files first.
+- **Wider sync search.** The sync check looks up to 2 seconds either side (was 3 frames), so a trimmed or
+  padded encode is found without `--re-sync`. Each pair is then matched on its own picture.
+- **Parallel rendering.** Several FFmpeg processes write images at once (`--workers`).
+- `--ffmpeg`, `--ffprobe`: which FFmpeg to use (default: next to FrameForge, else PATH).
+- `--exact-timestamps`: read every frame's timestamp, for files whose timestamps can't be trusted.
+- `--field-filter deinterlace`.
+- **Dolby Vision profile 5**: each frame's reshaping is applied on the CPU (the same math as libplacebo),
+  so profile 5 sources get correct colours without a GPU, also on headless servers.
+- `frameforge doctor` checks FFmpeg and the filters FrameForge uses.
+
+### Changed
+
+- **IVTC** is done with FFmpeg's `fieldmatch` around each frame instead of replaying the VideoForge job's
+  VapourSynth script. The job record still gives the crop and the kind of field filter.
+- **Source frame numbers** are the source file's own, also for IVTC'd encodes (they were numbers after
+  the field filter). `--frames` and `--re-sync` count source frames the same way.
+- **Tone mapping** is a static Hable curve (FFmpeg's `zscale` + `tonemap`) for viewing, instead of
+  awsmfunc's DynamicTonemap: images are a little different in brightness from 2.x.
+- **Advanced resize** values are rounded to whole pixels.
+- Progress messages say "Source ready"/"Encode ready" instead of "... index completed".
+
+### Removed
+
+- The Python package, the Python API and the portable Python bundle.
+- The indexing flags (`--indexer`, `--source-indexer`, `--source-index-path`, `--encode-index-path`,
+  `--index-dir`, `--plugin-dir`) do nothing; they are still accepted so existing callers keep working.
+
 ## [2.0.1] - 2026-11-28
 
 A rewrite as an installable package with a portable Windows build. Every 1.x flag still works, and the

@@ -85,7 +85,7 @@ impl Media {
             .args([
                 "-show_entries",
                 "stream=width,height,r_frame_rate,avg_frame_rate,nb_frames,field_order,color_transfer,\
-             color_primaries,color_space,color_range,duration:stream_tags:stream_side_data=dv_profile:\
+             color_primaries,color_space,color_range,start_time,duration:stream_tags:stream_side_data=dv_profile:\
              format=duration,start_time",
                 "-of",
                 "json",
@@ -111,9 +111,8 @@ impl Media {
             _ => false,
         };
         let start = f64_field(info["format"].get("start_time")).unwrap_or(0.0);
-        let duration = f64_field(stream.get("duration"))
-            .or_else(|| f64_field(info["format"].get("duration")))
-            .unwrap_or(0.0);
+        let stream_duration = f64_field(stream.get("duration"));
+        let format_duration = f64_field(info["format"].get("duration"));
         let field_order = match stream["field_order"].as_str().unwrap_or("") {
             "progressive" => FieldOrder::Progressive,
             "tt" | "tb" => FieldOrder::Tff,
@@ -127,10 +126,21 @@ impl Media {
             let table = packet_table(tools, path, first)?;
             let n = table.len();
             (Timeline::Table(table), n)
+        } else if let (None, Some(length)) = (stream_duration, format_duration)
+            && let Some(last) = last_packet_time(tools, path, start + length).filter(|&t| t >= first)
+        {
+            // MKV and TS only give the whole file's duration, which a longer audio track stretches
+            let frames = ((last - first) / frame).round() as usize + 1;
+            (Timeline::Constant { first, frame }, frames)
         } else {
             // A count from tags is only trusted when it fits the real duration: remuxing a part of
             // a file can carry the whole file's statistics tags over.
-            let by_duration = ((duration - (first - start)).max(0.0) / frame).round() as usize;
+            // The stream's duration counts from its own start, the container's from the earliest track.
+            let (duration, begin) = match stream_duration {
+                Some(d) => (d, f64_field(stream.get("start_time")).unwrap_or(first)),
+                None => (format_duration.unwrap_or(0.0), start),
+            };
+            let by_duration = ((duration - (first - begin)).max(0.0) / frame).round() as usize;
             let fits =
                 |n: &usize| duration <= 0.0 || (*n as f64 / by_duration.max(1) as f64 - 1.0).abs() <= 0.01;
             let frames = tag_frames(stream.get("tags"))
@@ -258,15 +268,33 @@ fn first_frame_time(tools: &Tools, path: &Path) -> Result<Option<f64>> {
         .next())
 }
 
-/// Every packet's timestamp (pts, else dts), sorted into display order and lined up so that
-/// entry 0 is the decoder's first frame.
-fn packet_table(tools: &Tools, path: &Path, first: f64) -> Result<Vec<f64>> {
-    let out = run(tools
-        .ffprobe()
-        .args(["-v", "error", "-select_streams", "v:0"])
+/// The video's last timestamp, read from its final packets only. `end` is where the container ends.
+/// None when the file can't be seeked or has no video packets there.
+fn last_packet_time(tools: &Tools, path: &Path, end: f64) -> Option<f64> {
+    let last_from = |from: f64| {
+        packet_times(tools, path, Some(from))
+            .ok()?
+            .into_iter()
+            .max_by(f64::total_cmp)
+    };
+    let near = last_from(end)?;
+    // Seeking past the end of a TS lands on the last packet in decode order, which B-frames can
+    // follow in display order: read the last seconds of the video as well.
+    Some(last_from((near - 2.0).max(0.0)).map_or(near, |t| t.max(near)))
+}
+
+/// Video packets' timestamps (pts, else dts) in file order, all of them or from the seek point
+/// before `from` on.
+fn packet_times(tools: &Tools, path: &Path, from: Option<f64>) -> Result<Vec<f64>> {
+    let mut cmd = tools.ffprobe();
+    cmd.args(["-v", "error", "-select_streams", "v:0"]);
+    if let Some(from) = from {
+        cmd.args(["-read_intervals", &format!("{from:.6}%")]);
+    }
+    let out = run(cmd
         .args(["-show_entries", "packet=pts_time,dts_time", "-of", "csv=p=0"])
         .arg(path))?;
-    let mut table: Vec<f64> = String::from_utf8_lossy(&out.stdout)
+    Ok(String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| {
             let mut parts = line.split(',');
@@ -274,7 +302,13 @@ fn packet_table(tools: &Tools, path: &Path, first: f64) -> Result<Vec<f64>> {
             let dts = parts.next().and_then(|v| v.trim().parse::<f64>().ok());
             pts.or(dts)
         })
-        .collect();
+        .collect())
+}
+
+/// Every packet's timestamp (pts, else dts), sorted into display order and lined up so that
+/// entry 0 is the decoder's first frame.
+fn packet_table(tools: &Tools, path: &Path, first: f64) -> Result<Vec<f64>> {
+    let mut table = packet_times(tools, path, None)?;
     table.sort_by(f64::total_cmp);
     let shift = (0..table.len().min(16))
         .min_by(|&a, &b| (table[a] - first).abs().total_cmp(&(table[b] - first).abs()))

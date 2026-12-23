@@ -230,3 +230,48 @@ fn matches_a_telecined_source() {
     // confirmed, so no sync images
     assert!(!out.join("img_sync").exists());
 }
+
+#[test]
+fn longer_audio_does_not_add_frames() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let dir = work_dir("long_audio");
+    // 24 frames of video (with B-frames) and 3 s of audio
+    for name in ["tail.mkv", "tail.ts"] {
+        let video = dir.join(name);
+        ffmpeg(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=160x90:rate=24:duration=1",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=3",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-bf",
+            "3",
+            "-c:a",
+            "aac",
+            video.to_str().unwrap(),
+        ]);
+        let out = dir.join(format!("{name}_images"));
+        let events = run(&video, &video, &out, &["--sync-images", "never"]);
+        assert!(
+            events.iter().any(|e| e["message"]
+                .as_str()
+                .is_some_and(|m| m.starts_with("Source: 160x90, 24 frames"))),
+            "{name}: {events:?}"
+        );
+        let pairs = pairs(&out);
+        // ffmpeg can't seek to a frame of a TS without a keyframe close before it, so fewer there
+        if name.ends_with(".mkv") {
+            assert_eq!(pairs.len(), 4, "{name}: {pairs:?}");
+        }
+        assert!(pairs.iter().all(|&(s, e)| s < 24 && e < 24), "{name}: {pairs:?}");
+    }
+}

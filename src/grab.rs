@@ -51,7 +51,8 @@ pub fn window(tools: &Tools, media: &Media, first: usize, count: usize, view: &V
     let lead = view.lead().min(first);
     let start = first - lead;
     let total = count + lead;
-    let mut chain = Vec::new();
+    let seek = media.seek(tools, start)?;
+    let mut chain: Vec<String> = seek.trim.into_iter().collect();
     if let Some(pre) = &view.prefilter {
         chain.push(pre.clone());
     }
@@ -62,13 +63,7 @@ pub fn window(tools: &Tools, media: &Media, first: usize, count: usize, view: &V
     ));
     let out = run(tools
         .ffmpeg()
-        .args([
-            "-v",
-            "info",
-            "-ss",
-            &format!("{:.6}", media.seek_time(start)),
-            "-i",
-        ])
+        .args(["-v", "info", "-ss", &seek.ss, "-i"])
         .arg(&media.path)
         .args(["-map", "0:v:0", "-an", "-sn", "-dn", "-fps_mode", "passthrough"])
         .args([

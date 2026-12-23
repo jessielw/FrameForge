@@ -230,3 +230,94 @@ fn matches_a_telecined_source() {
     // confirmed, so no sync images
     assert!(!out.join("img_sync").exists());
 }
+
+#[test]
+fn longer_audio_does_not_add_frames() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let dir = work_dir("long_audio");
+    // 24 frames of video (with B-frames) and 3 s of audio
+    for name in ["tail.mkv", "tail.ts"] {
+        let video = dir.join(name);
+        ffmpeg(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=160x90:rate=24:duration=1",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=3",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-bf",
+            "3",
+            "-c:a",
+            "aac",
+            video.to_str().unwrap(),
+        ]);
+        let out = dir.join(format!("{name}_images"));
+        let events = run(&video, &video, &out, &["--sync-images", "never"]);
+        assert!(
+            events.iter().any(|e| e["message"]
+                .as_str()
+                .is_some_and(|m| m.starts_with("Source: 160x90, 24 frames"))),
+            "{name}: {events:?}"
+        );
+        let pairs = pairs(&out);
+        assert_eq!(pairs.len(), 4, "{name}: {pairs:?}");
+        assert!(pairs.iter().all(|&(s, e)| s < 24 && e < 24), "{name}: {pairs:?}");
+    }
+}
+
+#[test]
+fn ts_gives_the_same_frames_as_mkv() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let dir = work_dir("ts_seek");
+    // keyframes 10 s apart, so most frames are far from one
+    let mkv = dir.join("film.mkv");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=320x180:rate=24:duration=20",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-g",
+        "240",
+        "-bf",
+        "3",
+        mkv.to_str().unwrap(),
+    ]);
+    let ts = dir.join("film.ts");
+    ffmpeg(&["-i", mkv.to_str().unwrap(), "-c", "copy", ts.to_str().unwrap()]);
+
+    let images = |video: &Path, name: &str| {
+        let out = dir.join(name);
+        run(video, video, &out, &["--sync-images", "never"]);
+        let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(out.join("img_comparison"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .map(|p| {
+                let name = p.file_name().unwrap().to_string_lossy().into_owned();
+                (name, std::fs::read(p).unwrap())
+            })
+            .collect();
+        files.sort();
+        files
+    };
+    let (from_mkv, from_ts) = (images(&mkv, "mkv_images"), images(&ts, "ts_images"));
+    assert_eq!(from_mkv.len(), 8);
+    let names = |files: &[(String, Vec<u8>)]| files.iter().map(|f| f.0.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&from_mkv), names(&from_ts));
+    for (a, b) in from_mkv.iter().zip(&from_ts) {
+        assert!(a.1 == b.1, "{} differs between MKV and TS", a.0);
+    }
+}

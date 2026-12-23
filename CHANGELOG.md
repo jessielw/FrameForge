@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file starting wit
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.1] - 2026-12-23
+
+### Fixed
+
+- **Frame count with longer audio.** MKV and TS files whose audio outlasts the video no longer count
+  frames past the end of the video, which lost comparison pairs ([#8](https://github.com/jessielw/FrameForge/issues/8)).
+- **Wrong or missing frames from TS, M2TS and VOB files.** Seeking between two keyframes gave a frame
+  from after the next keyframe, or none at all; these files are now read from the keyframe before.
+
 ## [3.0.0] - 2026-12-20
 
 A rewrite in Rust that reads video with FFmpeg. VapourSynth, its plugins and indexes are gone: FrameForge

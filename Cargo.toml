@@ -1,6 +1,6 @@
 [package]
 name = "frameforge"
-version = "3.0.0"
+version = "3.0.1"
 edition = "2024"
 description = "Frame-accurate source vs encode comparison screenshots, powered by FFmpeg"
 license = "MIT"

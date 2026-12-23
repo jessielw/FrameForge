@@ -13,7 +13,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 
 use crate::dovi::Rpu;
-use crate::media::Media;
+use crate::media::{Media, Seek};
 use crate::options::Crop;
 use crate::tools::{Tools, run, run_with_input};
 
@@ -174,12 +174,12 @@ impl Renderer<'_> {
         } else {
             0
         };
-        let mut vf = Vec::new();
+        let Seek { ss, trim } = media.seek(self.tools, job.frame - lead)?;
+        let mut vf: Vec<String> = trim.into_iter().collect();
         if let Some(pre) = &chain.prefilter {
             vf.push(pre.clone());
             vf.push(format!("select=eq(n\\,{lead})"));
         }
-        let seek = format!("{:.6}", media.seek_time(job.frame - lead));
         let mut cmd = self.tools.ffmpeg();
         cmd.current_dir(&self.labels);
         let pixels = if media.dovi_reshape {
@@ -188,7 +188,7 @@ impl Renderer<'_> {
             let decoded = run(self
                 .tools
                 .ffmpeg()
-                .args(["-v", "info", "-nostats", "-ss", &seek, "-i"])
+                .args(["-v", "info", "-nostats", "-ss", &ss, "-i"])
                 .arg(&media.path)
                 .args(["-map", "0:v:0", "-an", "-sn", "-dn", "-fps_mode", "passthrough"])
                 .args(["-vf", &vf.join(","), "-frames:v", "1", "-f", "rawvideo", "-"]))
@@ -201,7 +201,7 @@ impl Renderer<'_> {
                 .args(["-s", &format!("{}x{}", media.width, media.height), "-i", "-"]);
             Some(rgb)
         } else {
-            cmd.args(["-v", "error", "-ss", &seek, "-i"]).arg(&media.path);
+            cmd.args(["-v", "error", "-ss", &ss, "-i"]).arg(&media.path);
             None
         };
         vf.push(chain.filters.clone());

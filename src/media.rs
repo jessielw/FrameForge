@@ -34,6 +34,15 @@ pub enum Timeline {
     Table(Vec<f64>),
 }
 
+/// How to make a frame the first one decoded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seek {
+    /// The `-ss` value (before `-i`).
+    pub ss: String,
+    /// A filter to put first in the chain, dropping the frames before the one wanted.
+    pub trim: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Media {
     pub path: PathBuf,
@@ -44,6 +53,9 @@ pub struct Media {
     pub frames: usize,
     /// The container's start time, which `-ss` is relative to.
     pub start: f64,
+    /// An MPEG stream (TS, M2TS, VOB): it has no index, so seeking lands anywhere in a GOP and
+    /// decoding starts at the *next* keyframe. See [`Media::seek`].
+    pub unindexed: bool,
     pub field_order: FieldOrder,
     pub transfer: Option<String>,
     pub primaries: Option<String>,
@@ -54,6 +66,9 @@ pub struct Media {
     pub dovi_reshape: bool,
     pub timeline: Timeline,
 }
+
+/// How many seconds before a frame its keyframe is looked for, at most.
+const MAX_RUN_UP: f64 = 81.0;
 
 fn parse_rate(text: Option<&str>) -> Option<(u64, u64)> {
     let (n, d) = text?.split_once('/')?;
@@ -86,7 +101,7 @@ impl Media {
                 "-show_entries",
                 "stream=width,height,r_frame_rate,avg_frame_rate,nb_frames,field_order,color_transfer,\
              color_primaries,color_space,color_range,start_time,duration:stream_tags:stream_side_data=dv_profile:\
-             format=duration,start_time",
+             format=duration,start_time,format_name",
                 "-of",
                 "json",
             ])
@@ -176,6 +191,7 @@ impl Media {
             fps_den,
             frames,
             start,
+            unindexed: matches!(info["format"]["format_name"].as_str(), Some("mpegts" | "mpeg")),
             field_order,
             transfer,
             primaries,
@@ -229,13 +245,64 @@ impl Media {
 
     /// The `-ss` value that makes frame n the first frame decoded: half a frame early, so
     /// millisecond-rounded container timestamps still land on it.
-    pub fn seek_time(&self, n: usize) -> f64 {
+    fn seek_time(&self, n: usize) -> f64 {
         let half = if n > 0 {
             (self.time_of(n) - self.time_of(n - 1)) / 2.0
         } else {
             self.frame_duration() / 2.0
         };
         (self.time_of(n) - self.start - half).max(0.0)
+    }
+
+    /// How to make frame n the first frame decoded.
+    pub fn seek(&self, tools: &Tools, n: usize) -> Result<Seek> {
+        let target = self.seek_time(n);
+        if !self.unindexed {
+            return Ok(Seek {
+                ss: format!("{target:.6}"),
+                trim: None,
+            });
+        }
+        // Start a little before the keyframe the frame depends on, and drop what comes before it
+        let mut back = 3.0;
+        let from = loop {
+            let from = (target - back).max(0.0);
+            if from == 0.0 {
+                break 0.0;
+            }
+            if let Some(key) = self.keyframe_between(tools, from, self.time_of(n) - self.start)? {
+                break (key - 0.5).max(from);
+            }
+            if back >= MAX_RUN_UP {
+                break from;
+            }
+            back *= 3.0;
+        };
+        Ok(Seek {
+            ss: format!("{from:.6}"),
+            trim: Some(format!("trim=start={:.6}", target - from)),
+        })
+    }
+
+    /// The last keyframe from `from` up to `to` (seconds from the container's start).
+    fn keyframe_between(&self, tools: &Tools, from: f64, to: f64) -> Result<Option<f64>> {
+        let interval = format!("{:.6}%{:.6}", self.start + from, self.start + to + 0.5);
+        let out = run(tools
+            .ffprobe()
+            .args(["-v", "error", "-select_streams", "v:0"])
+            .args(["-read_intervals", &interval])
+            .args(["-show_entries", "packet=pts_time,flags", "-of", "csv=p=0"])
+            .arg(&self.path))?;
+        // half a frame of slack for rounded timestamps
+        let latest = to + self.frame_duration() / 2.0;
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|line| {
+                let (pts, flags) = line.split_once(',')?;
+                let time = pts.trim().parse::<f64>().ok()? - self.start;
+                (flags.starts_with('K') && time <= latest).then_some(time)
+            })
+            .max_by(f64::total_cmp))
     }
 
     pub fn is_pq(&self) -> bool {
@@ -339,6 +406,7 @@ mod tests {
             fps_den: 1001,
             frames,
             start,
+            unindexed: false,
             field_order: FieldOrder::Progressive,
             transfer: None,
             primaries: None,
